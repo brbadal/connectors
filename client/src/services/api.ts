@@ -60,6 +60,16 @@ export const api = {
     request<{ user: any }>('/auth/profile', { method: 'PATCH', body: JSON.stringify(data) }),
   updatePassword: (currentPassword: string, newPassword: string) =>
     request('/auth/password', { method: 'PATCH', body: JSON.stringify({ currentPassword, newPassword }) }),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean; demoCode?: string; message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (email: string, code: string, newPassword: string) =>
+    request<{ ok: boolean }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, code, newPassword }),
+    }),
 
   // Users & Contacts
   getAllUsers: () => request<{ users: any[] }>('/users/all'),

@@ -246,4 +246,44 @@ router.patch('/password', requireAuth, (req: AuthenticatedRequest, res) => {
   res.json({ ok: true });
 });
 
+const resetCodes = new Map<string, { code: string; expiresAt: number }>();
+
+router.post('/forgot-password', (req, res) => {
+  const { email } = req.body as { email?: string };
+  const normalizedEmail = (email || '').trim().toLowerCase();
+  if (!normalizedEmail) {
+    res.status(400).json({ error: 'Please enter your work email' });
+    return;
+  }
+  const user = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+  if (!user) {
+    res.status(404).json({ error: 'No account found with this email' });
+    return;
+  }
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  resetCodes.set(normalizedEmail, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
+  res.json({
+    ok: true,
+    demoCode: code,
+    message: 'Verification code generated (valid for 10 minutes).',
+  });
+});
+
+router.post('/reset-password', (req, res) => {
+  const { email, code, newPassword } = req.body as { email?: string; code?: string; newPassword?: string };
+  const normalizedEmail = (email || '').trim().toLowerCase();
+  if (!normalizedEmail || !code?.trim() || !newPassword || newPassword.length < 6) {
+    res.status(400).json({ error: 'Email, 6-digit code, and new password (6+ chars) are required' });
+    return;
+  }
+  const entry = resetCodes.get(normalizedEmail);
+  if (!entry || entry.code !== code.trim() || Date.now() > entry.expiresAt) {
+    res.status(400).json({ error: 'Invalid or expired reset code' });
+    return;
+  }
+  db.prepare('UPDATE users SET password_hash = ? WHERE email = ?').run(hashPassword(newPassword), normalizedEmail);
+  resetCodes.delete(normalizedEmail);
+  res.json({ ok: true });
+});
+
 export default router;

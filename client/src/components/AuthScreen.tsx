@@ -22,6 +22,13 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
   const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [googleName, setGoogleName] = useState('');
   const [googleEmail, setGoogleEmail] = useState('');
+  const [showForgotModal, setShowForgotModal] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotStep, setForgotStep] = useState<'request' | 'reset'>('request');
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPass, setResetNewPass] = useState('');
+  const [forgotNotice, setForgotNotice] = useState('');
+  const [forgotError, setForgotError] = useState('');
   const googleClientId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
   const handleGoogleClick = () => {
@@ -267,7 +274,26 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
             </div>
 
             <div>
-              <label style={{ fontSize: 12.5, fontWeight: 600, display: 'block', marginBottom: 5 }}>Password</label>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                <label style={{ fontSize: 12.5, fontWeight: 600 }}>Password</label>
+                {mode === 'login' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotEmail(email);
+                      setForgotStep('request');
+                      setResetCode('');
+                      setResetNewPass('');
+                      setForgotNotice('');
+                      setForgotError('');
+                      setShowForgotModal(true);
+                    }}
+                    style={{ fontSize: 12, color: 'var(--brand-primary)', fontWeight: 600 }}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <input
                 className="input"
                 type="password"
@@ -390,6 +416,127 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                 Continue as Google User
               </button>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Forgot Password Modal */}
+      {showForgotModal && (
+        <div className="modal-backdrop" onClick={() => setShowForgotModal(false)}>
+          <div className="modal-card" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Reset your password</h3>
+              <button className="btn-icon" onClick={() => setShowForgotModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            {forgotStep === 'request' ? (
+              <form
+                className="modal-body"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setForgotError('');
+                  setForgotNotice('');
+                  setLoading(true);
+                  try {
+                    const res = await api.forgotPassword(forgotEmail);
+                    setForgotNotice(
+                      res.demoCode
+                        ? `Your 6-digit verification code is: ${res.demoCode} (valid for 10 minutes)`
+                        : res.message
+                    );
+                    setForgotStep('reset');
+                  } catch (err) {
+                    setForgotError(err instanceof Error ? err.message : 'Failed to send reset code');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                  Enter your account email to receive a 6-digit reset code.
+                </p>
+                {forgotError && (
+                  <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(239,68,68,0.1)', color: 'var(--danger)', fontSize: 12.5 }}>
+                    {forgotError}
+                  </div>
+                )}
+                <div>
+                  <label style={{ fontSize: 12.5, fontWeight: 600, display: 'block', marginBottom: 5 }}>Work Email</label>
+                  <input
+                    className="input"
+                    type="email"
+                    required
+                    placeholder="you@company.com"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                  />
+                </div>
+                <button className="btn btn-primary" type="submit" disabled={loading}>
+                  {loading ? 'Sending...' : 'Send Reset Code'}
+                </button>
+              </form>
+            ) : (
+              <form
+                className="modal-body"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setForgotError('');
+                  setLoading(true);
+                  try {
+                    await api.resetPassword(forgotEmail, resetCode, resetNewPass);
+                    setEmail(forgotEmail);
+                    setPassword('');
+                    setShowForgotModal(false);
+                    setError('');
+                  } catch (err) {
+                    setForgotError(err instanceof Error ? err.message : 'Failed to reset password');
+                  } finally {
+                    setLoading(false);
+                  }
+                }}
+              >
+                {forgotNotice && (
+                  <div style={{ padding: '9px 12px', borderRadius: 8, background: 'rgba(79,70,229,0.1)', color: 'var(--brand-primary)', fontSize: 12.5, fontWeight: 600 }}>
+                    {forgotNotice}
+                  </div>
+                )}
+                {forgotError && (
+                  <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(239,68,68,0.1)', color: 'var(--danger)', fontSize: 12.5 }}>
+                    {forgotError}
+                  </div>
+                )}
+                <div>
+                  <label style={{ fontSize: 12.5, fontWeight: 600, display: 'block', marginBottom: 5 }}>6-Digit Reset Code</label>
+                  <input
+                    className="input"
+                    required
+                    placeholder="Enter 6-digit code"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: 12.5, fontWeight: 600, display: 'block', marginBottom: 5 }}>New Password</label>
+                  <input
+                    className="input"
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="At least 6 characters"
+                    value={resetNewPass}
+                    onChange={(e) => setResetNewPass(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn btn-secondary" onClick={() => setForgotStep('request')}>
+                    Back
+                  </button>
+                  <button className="btn btn-primary" type="submit" disabled={loading} style={{ flex: 1 }}>
+                    {loading ? 'Updating...' : 'Reset Password'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

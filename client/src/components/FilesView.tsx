@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Upload, Search, Download, Trash2, FileText, Image as ImageIcon, Film, Eye, X } from 'lucide-react';
-import { api, getToken } from '../services/api';
+import { api, getToken, resolveApiUrl } from '../services/api';
 import type { SharedFile, User } from '../types';
 
 interface Props {
@@ -119,7 +119,7 @@ export const FilesView: React.FC<Props> = ({ currentUser }) => {
                   <a
                     className="btn-icon"
                     style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                    href={`/api/files/${f.id}/download?token=${getToken()}`}
+                    href={resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`)}
                     title="Download"
                   >
                     <Download size={16} />
@@ -155,19 +155,19 @@ export const FilesView: React.FC<Props> = ({ currentUser }) => {
             <div className="modal-body" style={{ alignItems: 'center' }}>
               {previewFile.mime_type.startsWith('image/') ? (
                 <img
-                  src={`/api/files/${previewFile.id}/preview?token=${getToken()}`}
+                  src={resolveApiUrl(`/api/files/${previewFile.id}/preview?token=${getToken()}`)}
                   alt={previewFile.original_name}
                   style={{ maxWidth: '100%', maxHeight: 420, borderRadius: 10 }}
                 />
               ) : previewFile.mime_type.startsWith('video/') ? (
                 <video
                   controls
-                  src={`/api/files/${previewFile.id}/preview?token=${getToken()}`}
+                  src={resolveApiUrl(`/api/files/${previewFile.id}/preview?token=${getToken()}`)}
                   style={{ maxWidth: '100%', maxHeight: 420, borderRadius: 10 }}
                 />
               ) : (
                 <iframe
-                  src={`/api/files/${previewFile.id}/preview?token=${getToken()}`}
+                  src={resolveApiUrl(`/api/files/${previewFile.id}/preview?token=${getToken()}`)}
                   title={previewFile.original_name}
                   style={{ width: '100%', height: 380, border: '1px solid var(--border-subtle)', borderRadius: 8, background: '#fff' }}
                 />

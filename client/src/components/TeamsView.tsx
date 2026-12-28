@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Hash, Lock, Plus, Megaphone, MessageSquareReply, Users, Pin, Send, FolderOpen, X, Check, Edit3 } from 'lucide-react';
 import { Avatar } from './Avatar';
-import { api } from '../services/api';
+import { api, getToken, resolveApiUrl } from '../services/api';
 import { getSocket } from '../services/socket';
 import type { Channel, Message, Team, User } from '../types';
 
@@ -380,7 +380,7 @@ export const TeamsView: React.FC<Props> = ({ currentUser, allUsers }) => {
                         <div style={{ fontWeight: 600, fontSize: 13.5 }}>{f.original_name}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Uploaded by {f.uploader_name}</div>
                       </div>
-                      <a className="btn btn-secondary btn-sm" href={`/api/files/${f.id}/download`} target="_blank" rel="noreferrer">
+                      <a className="btn btn-secondary btn-sm" href={resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`)} target="_blank" rel="noreferrer">
                         Download
                       </a>
                     </div>

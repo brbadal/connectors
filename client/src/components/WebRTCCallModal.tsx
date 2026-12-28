@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { getSocket } from '../services/socket';
-import { api, getToken } from '../services/api';
+import { api, getToken, resolveApiUrl } from '../services/api';
 import type { User } from '../types';
 
 export interface ActiveCallSession {
@@ -76,6 +76,25 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const pendingOfferPeersRef = useRef<string[]>([]);
+
+  // When caller is on the outgoing ring screen and callee accepts, enter active room and queue WebRTC offer
+  useEffect(() => {
+    if (session.mode !== 'outgoing') return;
+    const sock = getSocket();
+    if (!sock) return;
+    const onOutgoingAccepted = ({ callId, userId }: { callId?: string; userId: string }) => {
+      if (callId && callId !== session.callId) return;
+      if (userId && !pendingOfferPeersRef.current.includes(userId)) {
+        pendingOfferPeersRef.current.push(userId);
+      }
+      onUpdateSession({ ...session, mode: 'active' });
+    };
+    sock.on('call:accepted', onOutgoingAccepted);
+    return () => {
+      sock.off('call:accepted', onOutgoingAccepted);
+    };
+  }, [session.mode, session.callId]);
 
   // Elapsed timer when active
   useEffect(() => {
@@ -185,6 +204,12 @@ export const WebRTCCallModal: React.FC<Props> = ({
         await pc.setLocalDescription(offer);
         sock.emit('webrtc:offer', { callId: session.callId, targetUserId: userId, offer });
       };
+
+      // Send offers to any peers who accepted while we were on the outgoing ring screen
+      const queuedPeers = pendingOfferPeersRef.current.splice(0);
+      for (const peerId of queuedPeers) {
+        await onAccepted({ userId: peerId });
+      }
 
       const onOffer = async ({ fromUserId, offer }: { fromUserId: string; offer: RTCSessionDescriptionInit }) => {
         const pc = createPeerConnection(fromUserId, stream);
@@ -339,7 +364,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
         // Upload to server Files library so it is saved & shareable like Teams
         try {
           const uploaded = await api.uploadFile(blob, fileName, { permissions: 'team' });
-          const fileUrl = `/api/files/${uploaded.file.id}/preview?token=${getToken()}`;
+          const fileUrl = resolveApiUrl(`/api/files/${uploaded.file.id}/preview?token=${getToken()}`);
           sock?.emit('meeting:chat', {
             meetingCode: session.meetingCode || session.callId,
             text: `Saved call recording: ${fileName}`,
@@ -453,6 +478,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
   // Active Call / Group Meeting Room
   const remoteEntries = Object.entries(remotePeers);
+  const totalJoined = 1 + remoteEntries.length;
 
   return (
     <div className="modal-backdrop" style={{ padding: fullscreen ? 0 : 18 }}>
@@ -479,8 +505,14 @@ export const WebRTCCallModal: React.FC<Props> = ({
             <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#10B981' }} />
             <div>
               <div style={{ fontWeight: 700, fontSize: 15 }}>{session.title}</div>
-              <div style={{ fontSize: 12, color: '#94A3B8' }}>
-                {formatDuration(elapsed)} {session.meetingCode ? `• Code: ${session.meetingCode}` : ''} {recording ? '• ● Recording' : ''}
+              <div style={{ fontSize: 12, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span>{formatDuration(elapsed)}</span>
+                <span>•</span>
+                <span style={{ color: remoteEntries.length > 0 ? '#34D399' : '#FBBF24', fontWeight: 600 }}>
+                  {totalJoined === 1 ? '1 joined (Waiting for others...)' : `${totalJoined} joined in call`}
+                </span>
+                {session.meetingCode ? <span>• Code: {session.meetingCode}</span> : null}
+                {recording ? <span>• ● Recording</span> : null}
               </div>
             </div>
           </div>
@@ -592,9 +624,10 @@ export const WebRTCCallModal: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Remote Peer Video Tiles */}
+            {/* Remote Peer Video / Audio Tiles */}
             {remoteEntries.map(([uid, stream]) => {
               const peerUser = allUsers.find((u) => u.id === uid);
+              const hasRemoteVideo = stream.getVideoTracks().some((t) => t.enabled && t.readyState === 'live');
               return (
                 <div
                   key={uid}
@@ -607,6 +640,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
                     borderRadius: 14,
                     overflow: 'hidden',
                     position: 'relative',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
                   <video
@@ -614,10 +650,26 @@ export const WebRTCCallModal: React.FC<Props> = ({
                     playsInline
                     muted={speakerMuted}
                     ref={(el) => {
-                      if (el && el.srcObject !== stream) el.srcObject = stream;
+                      if (el) {
+                        if (el.srcObject !== stream) el.srcObject = stream;
+                        el.play().catch(() => {});
+                      }
                     }}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: hasRemoteVideo ? 'block' : 'none',
+                    }}
                   />
+                  {!hasRemoteVideo && (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                      <Avatar name={peerUser?.name || 'Participant'} color={peerUser?.avatar_color} size={76} />
+                      <span style={{ fontSize: 12, color: '#34D399', fontWeight: 600 }}>
+                        {speakerMuted ? 'Speaker muted' : 'Audio connected'}
+                      </span>
+                    </div>
+                  )}
                   <div
                     style={{
                       position: 'absolute',
@@ -795,6 +847,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
             onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
           >
             <Users size={17} />
+            <span style={{ fontSize: 12.5, fontWeight: 700 }}>{totalJoined}</span>
           </button>
 
           <button

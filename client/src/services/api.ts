@@ -5,6 +5,12 @@ const DEFAULT_PROD_API =
     : '';
 export const API_BASE = (import.meta.env.VITE_API_URL || DEFAULT_PROD_API).replace(/\/$/, '');
 
+export function resolveApiUrl(url?: string): string {
+  if (!url) return '';
+  if (url.startsWith('/api/')) return `${API_BASE}${url}`;
+  return url;
+}
+
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }

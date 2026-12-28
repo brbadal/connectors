@@ -66,7 +66,7 @@ import {
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { EmojiPickerPopover } from './EmojiPickerPopover';
-import { api, getToken } from '../services/api';
+import { api, getToken, resolveApiUrl } from '../services/api';
 import { getSocket } from '../services/socket';
 import { decryptMessage, encryptMessage, isEncryptedPayload } from '../services/e2ee';
 import { addToCustomDictionary, findSpellingSuggestions } from '../services/autocorrect';
@@ -438,8 +438,8 @@ export const ChatView: React.FC<Props> = ({
             name: f.original_name,
             mimeType: f.mime_type,
             size: f.size,
-            url: `/api/files/${f.id}/preview?token=${getToken()}`,
-            downloadUrl: `/api/files/${f.id}/download?token=${getToken()}`,
+            url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
+            downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
           });
         }
 
@@ -476,8 +476,8 @@ export const ChatView: React.FC<Props> = ({
             name: f.original_name,
             mimeType: f.mime_type,
             size: f.size,
-            url: `/api/files/${f.id}/preview?token=${getToken()}`,
-            downloadUrl: `/api/files/${f.id}/download?token=${getToken()}`,
+            url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
+            downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
           });
           URL.revokeObjectURL(item.previewUrl);
         }
@@ -553,7 +553,7 @@ export const ChatView: React.FC<Props> = ({
                 name: 'Voice message',
                 mimeType: 'audio/webm',
                 size: res.file.size,
-                url: `/api/files/${res.file.id}/preview?token=${getToken()}`,
+                url: resolveApiUrl(`/api/files/${res.file.id}/preview?token=${getToken()}`),
               },
             ],
           });
@@ -2102,7 +2102,7 @@ export const ChatView: React.FC<Props> = ({
 
                             {msg.type === 'gif' && msg.attachments[0] && (
                               <img
-                                src={msg.attachments[0].url}
+                                src={resolveApiUrl(msg.attachments[0].url)}
                                 alt={msg.content}
                                 style={{ maxWidth: 220, borderRadius: 8, display: 'block', marginBottom: 4 }}
                               />
@@ -2113,9 +2113,9 @@ export const ChatView: React.FC<Props> = ({
                                 {imgAttachments.map((att, idx) => (
                                   <img
                                     key={att.id || idx}
-                                    src={att.url}
+                                    src={resolveApiUrl(att.url)}
                                     alt={att.name}
-                                    onClick={() => setLightboxUrl(att.url)}
+                                    onClick={() => setLightboxUrl(resolveApiUrl(att.url))}
                                   />
                                 ))}
                               </div>
@@ -2124,13 +2124,13 @@ export const ChatView: React.FC<Props> = ({
                             {msg.type === 'video' && msg.attachments[0] && (
                               <video
                                 controls
-                                src={msg.attachments[0].url}
+                                src={resolveApiUrl(msg.attachments[0].url)}
                                 style={{ maxWidth: 280, borderRadius: 8, display: 'block', marginBottom: 6 }}
                               />
                             )}
 
                             {msg.type === 'voice' && msg.attachments[0] && (
-                              <audio controls src={msg.attachments[0].url} style={{ height: 34, maxWidth: 240 }} />
+                              <audio controls src={resolveApiUrl(msg.attachments[0].url)} style={{ height: 34, maxWidth: 240 }} />
                             )}
 
                             {msg.type === 'file' && msg.attachments.length > 0 && (
@@ -2148,7 +2148,7 @@ export const ChatView: React.FC<Props> = ({
                                 {msg.attachments.map((att, idx) => (
                                   <a
                                     key={att.id || idx}
-                                    href={att.downloadUrl || att.url}
+                                    href={resolveApiUrl(att.downloadUrl || att.url)}
                                     target="_blank"
                                     rel="noreferrer"
                                     style={{

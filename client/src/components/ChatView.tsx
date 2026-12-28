@@ -594,7 +594,10 @@ export const ChatView: React.FC<Props> = ({
 
   const loadAiSuggestions = async () => {
     if (!activeConvId) return;
-    const res = await api.aiSuggest(activeConvId);
+    const latestIncoming = [...messages].reverse().find((m) => !m.is_deleted && m.sender_id !== currentUser.id && m.content);
+    const latestAny = [...messages].reverse().find((m) => !m.is_deleted && m.content);
+    const lastText = latestIncoming?.content || latestAny?.content || '';
+    const res = await api.aiSuggest(activeConvId, undefined, lastText, text);
     setAiSuggestions(res.suggestions);
   };
 
@@ -2591,7 +2594,31 @@ export const ChatView: React.FC<Props> = ({
                           setShowAiMenu(false);
                         }}
                       >
-                        <Sparkles size={13} /> Smart Reply Suggestions
+                        <Sparkles size={13} /> Short Smart Replies
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={!text.trim()}
+                        onClick={async () => {
+                          const r = await api.aiRewrite(text, 'concise');
+                          setText(r.rewritten);
+                          setShowAiMenu(false);
+                        }}
+                      >
+                        <Wand2 size={13} /> Make Shorter
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={!text.trim()}
+                        onClick={async () => {
+                          const r = await api.aiRewrite(text, 'grammar');
+                          setText(r.rewritten);
+                          setShowAiMenu(false);
+                        }}
+                      >
+                        <Check size={13} /> Fix Grammar & Spelling
                       </button>
                       <button
                         type="button"
@@ -2610,13 +2637,31 @@ export const ChatView: React.FC<Props> = ({
                         className="btn btn-secondary btn-sm"
                         disabled={!text.trim()}
                         onClick={async () => {
-                          const r = await api.aiTranslate(text, 'spanish');
-                          setText(r.translated);
+                          const r = await api.aiRewrite(text, 'friendly');
+                          setText(r.rewritten);
                           setShowAiMenu(false);
                         }}
                       >
-                        <Languages size={13} /> Translate to Spanish
+                        <Smile size={13} /> Make Friendly
                       </button>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        {(['spanish', 'hindi', 'french'] as const).map((lang) => (
+                          <button
+                            key={lang}
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ flex: 1, fontSize: 11, padding: '4px 6px', textTransform: 'capitalize' }}
+                            disabled={!text.trim()}
+                            onClick={async () => {
+                              const r = await api.aiTranslate(text, lang);
+                              setText(r.translated);
+                              setShowAiMenu(false);
+                            }}
+                          >
+                            <Languages size={11} /> {lang.slice(0, 2).toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
 

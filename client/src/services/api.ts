@@ -167,8 +167,11 @@ export const api = {
     request<{ rewritten: string }>('/ai/rewrite', { method: 'POST', body: JSON.stringify({ text, tone }) }),
   aiTranslate: (text: string, targetLanguage: string) =>
     request<{ translated: string }>('/ai/translate', { method: 'POST', body: JSON.stringify({ text, targetLanguage }) }),
-  aiSuggest: (conversationId?: string, channelId?: string) =>
-    request<{ suggestions: string[] }>('/ai/suggest', { method: 'POST', body: JSON.stringify({ conversationId, channelId }) }),
+  aiSuggest: (conversationId?: string, channelId?: string, lastMessage?: string, draft?: string) =>
+    request<{ suggestions: string[] }>('/ai/suggest', {
+      method: 'POST',
+      body: JSON.stringify({ conversationId, channelId, lastMessage, draft }),
+    }),
   aiSummarize: (conversationId?: string, channelId?: string) =>
     request<{ summary: string; actionItems: string[]; participants: string[]; messageCount: number }>('/ai/summarize', {
       method: 'POST',

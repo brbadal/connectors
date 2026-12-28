@@ -42,8 +42,46 @@ function extractActionItems(texts: string[]): string[] {
   return Array.from(new Set(items)).slice(0, 6);
 }
 
+function fixGrammarAndSpelling(input: string): string {
+  const contractions: Array<[RegExp, string]> = [
+    [/\bi\b/g, 'I'],
+    [/\bim\b/gi, "I'm"],
+    [/\bdont\b/gi, "don't"],
+    [/\bcant\b/gi, "can't"],
+    [/\bwont\b/gi, "won't"],
+    [/\bdidnt\b/gi, "didn't"],
+    [/\bdoesnt\b/gi, "doesn't"],
+    [/\bisnt\b/gi, "isn't"],
+    [/\barent\b/gi, "aren't"],
+    [/\bive\b/gi, "I've"],
+    [/\byoure\b/gi, "you're"],
+    [/\btheyre\b/gi, "they're"],
+    [/\bthx\b/gi, 'thanks'],
+    [/\bpls\b/gi, 'please'],
+    [/\bplz\b/gi, 'please'],
+    [/\bu\b/gi, 'you'],
+    [/\bur\b/gi, 'your'],
+    [/\bmsg\b/gi, 'message'],
+    [/\bteh\b/gi, 'the'],
+    [/\brecieve\b/gi, 'receive'],
+    [/\bseperate\b/gi, 'separate'],
+    [/\bdefinately\b/gi, 'definitely'],
+  ];
+
+  let out = input.trim().replace(/\s+/g, ' ');
+  for (const [pattern, replacement] of contractions) {
+    out = out.replace(pattern, replacement);
+  }
+  out = out.charAt(0).toUpperCase() + out.slice(1);
+  if (!/[.!?]$/.test(out)) out += '.';
+  return out;
+}
+
 router.post('/rewrite', (req: AuthenticatedRequest, res) => {
-  const { text, tone } = req.body as { text?: string; tone?: 'professional' | 'friendly' | 'concise' | 'expand' };
+  const { text, tone } = req.body as {
+    text?: string;
+    tone?: 'professional' | 'friendly' | 'concise' | 'expand' | 'grammar';
+  };
   const input = (text || '').trim();
   if (!input) {
     res.status(400).json({ error: 'Text is required' });
@@ -51,23 +89,38 @@ router.post('/rewrite', (req: AuthenticatedRequest, res) => {
   }
 
   let result = input;
-  const clean = input.replace(/^(hey|hi|yo)\s+/i, '');
+  const fixed = fixGrammarAndSpelling(input);
+  const clean = fixed.replace(/^(hey|hi|yo)[,!\s]+/i, '');
+
   switch (tone) {
+    case 'grammar':
+      result = fixed;
+      break;
     case 'professional':
-      result = `Hello team — ${clean.charAt(0).toLowerCase() + clean.slice(1)}${/[.!?]$/.test(clean) ? '' : '.'} Please let me know if you have any questions.`;
+      result = clean.charAt(0).toUpperCase() + clean.slice(1);
       break;
     case 'friendly':
-      result = `Hey! 😊 ${clean}${/[.!?]$/.test(clean) ? '' : '!'} Let me know what you think!`;
+      result = `Hey! 😊 ${clean.replace(/\.$/, '')}!`;
       break;
-    case 'concise':
-      result = clean.split(/,\s*/)[0].trim();
-      if (!/[.!?]$/.test(result)) result += '.';
+    case 'concise': {
+      const stripped = clean
+        .replace(/\b(just wanted to|i wanted to|basically|actually|kind of|sort of|in order to)\b/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const firstSentence = stripped.split(/[.!?]+/)[0].trim();
+      result = firstSentence.charAt(0).toUpperCase() + firstSentence.slice(1);
+      if (result.length > 90) {
+        result = `${result.slice(0, 87).replace(/\s+\S*$/, '')}...`;
+      } else if (!/[.!?]$/.test(result)) {
+        result += '.';
+      }
       break;
+    }
     case 'expand':
-      result = `${input}${/[.!?]$/.test(input) ? '' : '.'} I wanted to share this update so everyone stays aligned on next steps and timelines. Happy to jump on a quick call if helpful.`;
+      result = `${fixed} Let me know if you need any more details or want to hop on a quick call.`;
       break;
     default:
-      result = input;
+      result = fixed;
   }
 
   res.json({ rewritten: result, tone: tone || 'professional' });
@@ -111,38 +164,50 @@ router.post('/translate', (req: AuthenticatedRequest, res) => {
 });
 
 router.post('/suggest', (req: AuthenticatedRequest, res) => {
-  const { conversationId, channelId } = req.body as { conversationId?: string; channelId?: string };
-  let lastMsg = '';
-  if (conversationId) {
+  const { conversationId, channelId, lastMessage, draft } = req.body as {
+    conversationId?: string;
+    channelId?: string;
+    lastMessage?: string;
+    draft?: string;
+  };
+  let lastMsg = (lastMessage || '').trim();
+  if (!lastMsg && conversationId) {
     const row = db
       .prepare('SELECT content FROM messages WHERE conversation_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 1')
       .get(conversationId) as { content: string } | undefined;
     lastMsg = row?.content || '';
-  } else if (channelId) {
+  } else if (!lastMsg && channelId) {
     const row = db
       .prepare('SELECT content FROM messages WHERE channel_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 1')
       .get(channelId) as { content: string } | undefined;
     lastMsg = row?.content || '';
   }
 
-  let suggestions = [
-    'Sounds good, let’s move forward!',
-    'Thanks for the update — reviewing now.',
-    'Can we hop on a quick 5-minute call to align?',
-  ];
+  let suggestions = ['Sounds good!', 'Got it, thanks!', 'On it 👍'];
 
-  if (/call|meeting|sync|standup/i.test(lastMsg)) {
+  if (draft && draft.trim().length > 2) {
+    const d = fixGrammarAndSpelling(draft);
     suggestions = [
-      'I’m free now — starting a quick video call!',
-      'Works for me, see you in the meeting.',
-      'Can we push this by 15 minutes?',
+      d,
+      `${d.replace(/\.$/, '')} — let me know!`,
+      'Sounds good, thanks!',
     ];
-  } else if (/review|design|check|file|spec/i.test(lastMsg)) {
-    suggestions = [
-      'Looks great! Just left a few notes.',
-      'Approved from my side — ready to ship.',
-      'I’ll review the latest version shortly.',
-    ];
+  } else if (/^(hi|hey|hello|good morning|good afternoon)\b/i.test(lastMsg)) {
+    suggestions = ['Hey! How can I help?', 'Hi there 👋', 'Good! How about you?'];
+  } else if (/how are you|how's it going|how r u/i.test(lastMsg)) {
+    suggestions = ['Doing great, thanks!', 'All good here, you?', 'Great! Ready when you are.'];
+  } else if (/free|available|time|when|schedule|tomorrow|today/i.test(lastMsg)) {
+    suggestions = ['Yes, I’m free now.', 'Give me 10 mins.', 'Let’s connect later today.'];
+  } else if (/call|meeting|sync|standup|join/i.test(lastMsg)) {
+    suggestions = ['Joining now!', 'Give me 2 mins.', 'Can we reschedule?'];
+  } else if (/thank|thx|appreciate/i.test(lastMsg)) {
+    suggestions = ['You’re welcome!', 'Happy to help!', 'Anytime 👍'];
+  } else if (/error|issue|bug|not working|problem|fail|fix/i.test(lastMsg)) {
+    suggestions = ['Checking it now.', 'Can you share a screenshot?', 'Fixed — please retry!'];
+  } else if (/review|design|check|file|image|photo|send|share|test/i.test(lastMsg)) {
+    suggestions = ['Looks good!', 'Checking now.', 'Done, please check.'];
+  } else if (/\?$/.test(lastMsg)) {
+    suggestions = ['Yes, sounds good!', 'Not yet, checking now.', 'Let me confirm shortly.'];
   }
 
   res.json({ suggestions });

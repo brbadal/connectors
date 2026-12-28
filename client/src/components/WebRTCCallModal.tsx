@@ -1,0 +1,815 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  MonitorUp,
+  PhoneOff,
+  MessageSquare,
+  Users,
+  Maximize2,
+  Minimize2,
+  CircleDot,
+  Sparkles,
+  LayoutGrid,
+  User as UserIcon,
+  Volume2,
+  VolumeX,
+  PhoneIncoming,
+  Send,
+} from 'lucide-react';
+import { Avatar } from './Avatar';
+import { getSocket } from '../services/socket';
+import { api, getToken } from '../services/api';
+import type { User } from '../types';
+
+export interface ActiveCallSession {
+  callId: string;
+  mode: 'outgoing' | 'incoming' | 'active' | 'meeting';
+  type: 'audio' | 'video';
+  isGroup: boolean;
+  title: string;
+  caller?: User;
+  targetUserIds: string[];
+  meetingCode?: string;
+}
+
+interface Props {
+  session: ActiveCallSession;
+  currentUser: User;
+  allUsers: User[];
+  onClose: () => void;
+  onUpdateSession: (next: ActiveCallSession) => void;
+}
+
+const ICE_SERVERS: RTCConfiguration = {
+  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }],
+};
+
+export const WebRTCCallModal: React.FC<Props> = ({
+  session,
+  currentUser,
+  allUsers,
+  onClose,
+  onUpdateSession,
+}) => {
+  const [micMuted, setMicMuted] = useState(false);
+  const [camOff, setCamOff] = useState(session.type === 'audio');
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
+  const [viewMode, setViewMode] = useState<'gallery' | 'speaker'>('gallery');
+  const [fullscreen, setFullscreen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordingBy, setRecordingBy] = useState<string | null>(null);
+  const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants' | 'ai'>('none');
+  const [chatMsgs, setChatMsgs] = useState<Array<{ id: string; sender: { name: string }; text: string; fileUrl?: string; fileName?: string }>>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [reactions, setReactions] = useState<Array<{ id: number; name: string; emoji: string }>>([]);
+  const [remotePeers, setRemotePeers] = useState<Record<string, MediaStream>>({});
+  const [aiNotes, setAiNotes] = useState('');
+  const [elapsed, setElapsed] = useState(0);
+
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Elapsed timer when active
+  useEffect(() => {
+    if (session.mode !== 'active' && session.mode !== 'meeting') return;
+    const id = window.setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [session.mode]);
+
+  // Close call modal immediately in ANY mode (outgoing, incoming, active) if remote cuts or rejects
+  useEffect(() => {
+    const sock = getSocket();
+    if (!sock) return;
+    const onRemoteEnd = ({ callId }: { callId?: string }) => {
+      if (!callId || callId === session.callId) {
+        cleanupMedia();
+        onClose();
+      }
+    };
+    sock.on('call:rejected', onRemoteEnd);
+    sock.on('call:ended', onRemoteEnd);
+    return () => {
+      sock.off('call:rejected', onRemoteEnd);
+      sock.off('call:ended', onRemoteEnd);
+    };
+  }, [session.callId]);
+
+  const formatDuration = (sec: number) => {
+    const m = Math.floor(sec / 60).toString().padStart(2, '0');
+    const s = (sec % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  const acquireLocalMedia = async (wantVideo: boolean): Promise<MediaStream> => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: wantVideo });
+      localStreamRef.current = stream;
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
+      return stream;
+    } catch {
+      // Fallback: try audio-only, or synthetic canvas stream so WebRTC still connects cleanly without hardware
+      try {
+        const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        localStreamRef.current = audioOnly;
+        return audioOnly;
+      } catch {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 360;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.fillStyle = '#1E1B4B';
+          ctx.fillRect(0, 0, 640, 360);
+        }
+        const fallback = canvas.captureStream(1);
+        localStreamRef.current = fallback;
+        return fallback;
+      }
+    }
+  };
+
+  const createPeerConnection = (peerUserId: string, stream: MediaStream): RTCPeerConnection => {
+    const existing = peersRef.current.get(peerUserId);
+    if (existing) existing.close();
+
+    const pc = new RTCPeerConnection(ICE_SERVERS);
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate) {
+        getSocket()?.emit('webrtc:ice-candidate', {
+          callId: session.callId,
+          targetUserId: peerUserId,
+          candidate: ev.candidate,
+        });
+      }
+    };
+
+    pc.ontrack = (ev) => {
+      const [remoteStream] = ev.streams;
+      if (remoteStream) {
+        setRemotePeers((prev) => ({ ...prev, [peerUserId]: remoteStream }));
+      }
+    };
+
+    peersRef.current.set(peerUserId, pc);
+    return pc;
+  };
+
+  useEffect(() => {
+    if (session.mode !== 'active' && session.mode !== 'meeting') return;
+    const sock = getSocket();
+    if (!sock) return;
+
+    let mounted = true;
+
+    const init = async () => {
+      const stream = await acquireLocalMedia(session.type === 'video');
+      if (!mounted) return;
+
+      if (session.meetingCode) {
+        sock.emit('meeting:join', { meetingCode: session.meetingCode });
+      }
+
+      const onAccepted = async ({ userId }: { userId: string }) => {
+        const pc = createPeerConnection(userId, stream);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sock.emit('webrtc:offer', { callId: session.callId, targetUserId: userId, offer });
+      };
+
+      const onOffer = async ({ fromUserId, offer }: { fromUserId: string; offer: RTCSessionDescriptionInit }) => {
+        const pc = createPeerConnection(fromUserId, stream);
+        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sock.emit('webrtc:answer', { callId: session.callId, targetUserId: fromUserId, answer });
+      };
+
+      const onAnswer = async ({ fromUserId, answer }: { fromUserId: string; answer: RTCSessionDescriptionInit }) => {
+        const pc = peersRef.current.get(fromUserId);
+        if (pc) await pc.setRemoteDescription(new RTCSessionDescription(answer));
+      };
+
+      const onIce = async ({ fromUserId, candidate }: { fromUserId: string; candidate: RTCIceCandidateInit }) => {
+        const pc = peersRef.current.get(fromUserId);
+        if (pc) await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
+      };
+
+      const onMeetingUserJoined = async ({ user }: { user: User }) => {
+        if (!user || user.id === currentUser.id) return;
+        const pc = createPeerConnection(user.id, stream);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sock.emit('webrtc:offer', { callId: session.callId, targetUserId: user.id, offer });
+      };
+
+      const onMeetingChat = (msg: { id: string; sender: { name: string }; text: string; fileUrl?: string; fileName?: string }) => {
+        setChatMsgs((prev) => [...prev, msg]);
+      };
+
+      const onRecordingState = ({ userName, isRecording }: { userName: string; isRecording: boolean }) => {
+        setRecordingBy(isRecording ? userName : null);
+      };
+
+      const onReaction = ({ name, emoji }: { name: string; emoji: string }) => {
+        const rid = Date.now() + Math.random();
+        setReactions((prev) => [...prev, { id: rid, name, emoji }]);
+        setTimeout(() => setReactions((prev) => prev.filter((r) => r.id !== rid)), 2500);
+      };
+
+      const onForceMute = () => {
+        localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = false));
+        setMicMuted(true);
+      };
+
+      const onEnded = () => {
+        cleanupMedia();
+        onClose();
+      };
+
+      sock.on('call:accepted', onAccepted);
+      sock.on('webrtc:offer', onOffer);
+      sock.on('webrtc:answer', onAnswer);
+      sock.on('webrtc:ice-candidate', onIce);
+      sock.on('meeting:user-joined', onMeetingUserJoined);
+      sock.on('meeting:chat', onMeetingChat);
+      sock.on('call:recording-state', onRecordingState);
+      sock.on('meeting:reaction', onReaction);
+      sock.on('meeting:force-mute', onForceMute);
+      sock.on('call:ended', onEnded);
+
+      return () => {
+        sock.off('call:accepted', onAccepted);
+        sock.off('webrtc:offer', onOffer);
+        sock.off('webrtc:answer', onAnswer);
+        sock.off('webrtc:ice-candidate', onIce);
+        sock.off('meeting:user-joined', onMeetingUserJoined);
+        sock.off('meeting:chat', onMeetingChat);
+        sock.off('call:recording-state', onRecordingState);
+        sock.off('meeting:reaction', onReaction);
+        sock.off('meeting:force-mute', onForceMute);
+        sock.off('call:ended', onEnded);
+      };
+    };
+
+    const cleanupPromise = init();
+    return () => {
+      mounted = false;
+      cleanupPromise.then((fn) => fn && fn());
+      cleanupMedia();
+    };
+  }, [session.mode, session.callId]);
+
+  const cleanupMedia = () => {
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    peersRef.current.forEach((pc) => pc.close());
+    peersRef.current.clear();
+  };
+
+  const toggleMic = () => {
+    const next = !micMuted;
+    localStreamRef.current?.getAudioTracks().forEach((t) => (t.enabled = !next));
+    setMicMuted(next);
+    getSocket()?.emit('call:media-state', { callId: session.callId, audioMuted: next });
+  };
+
+  const toggleCam = () => {
+    const next = !camOff;
+    localStreamRef.current?.getVideoTracks().forEach((t) => (t.enabled = !next));
+    setCamOff(next);
+    getSocket()?.emit('call:media-state', { callId: session.callId, videoOff: next });
+  };
+
+  const toggleScreenShare = async () => {
+    if (screenSharing) {
+      const stream = await acquireLocalMedia(!camOff);
+      const vTrack = stream.getVideoTracks()[0];
+      peersRef.current.forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender && vTrack) sender.replaceTrack(vTrack);
+      });
+      setScreenSharing(false);
+      return;
+    }
+
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (localVideoRef.current) localVideoRef.current.srcObject = displayStream;
+      peersRef.current.forEach((pc) => {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+        if (sender) sender.replaceTrack(screenTrack);
+      });
+      screenTrack.onended = () => setScreenSharing(false);
+      setScreenSharing(true);
+    } catch {
+      // user cancelled screen picker
+    }
+  };
+
+  const toggleRecording = () => {
+    const sock = getSocket();
+    if (recording && recorderRef.current) {
+      recorderRef.current.stop();
+      setRecording(false);
+      setRecordingBy(null);
+      sock?.emit('call:recording-state', { callId: session.callId, meetingCode: session.meetingCode, isRecording: false });
+      return;
+    }
+    if (!localStreamRef.current) return;
+    try {
+      const mr = new MediaRecorder(localStreamRef.current);
+      recordedChunksRef.current = [];
+      mr.ondataavailable = (e) => {
+        if (e.data.size > 0) recordedChunksRef.current.push(e.data);
+      };
+      mr.onstop = async () => {
+        const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+        const fileName = `connectors-call-recording-${Date.now()}.webm`;
+
+        // Upload to server Files library so it is saved & shareable like Teams
+        try {
+          const uploaded = await api.uploadFile(blob, fileName, { permissions: 'team' });
+          const fileUrl = `/api/files/${uploaded.file.id}/preview?token=${getToken()}`;
+          sock?.emit('meeting:chat', {
+            meetingCode: session.meetingCode || session.callId,
+            text: `Saved call recording: ${fileName}`,
+            fileUrl,
+            fileName,
+          });
+          setSidePanel('chat');
+        } catch {
+          // fallback to local download only
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+      recorderRef.current = mr;
+      mr.start();
+      setRecording(true);
+      setRecordingBy(currentUser.name);
+      sock?.emit('call:recording-state', { callId: session.callId, meetingCode: session.meetingCode, isRecording: true });
+    } catch {
+      alert('Call recording is not supported for this stream in the current browser.');
+    }
+  };
+
+  const handleEndCall = () => {
+    if (session.meetingCode) {
+      getSocket()?.emit('meeting:leave', { meetingCode: session.meetingCode });
+    } else {
+      getSocket()?.emit('call:end', { callId: session.callId });
+    }
+    cleanupMedia();
+    onClose();
+  };
+
+  const handleAccept = (withVideo: boolean) => {
+    getSocket()?.emit('call:accept', { callId: session.callId });
+    onUpdateSession({ ...session, mode: 'active', type: withVideo ? 'video' : 'audio' });
+  };
+
+  const handleDecline = () => {
+    getSocket()?.emit('call:reject', { callId: session.callId, callerId: session.caller?.id });
+    onClose();
+  };
+
+  const generateMeetingNotes = async () => {
+    setSidePanel('ai');
+    const res = await api.aiMeetingNotes(
+      session.title,
+      chatMsgs.map((m) => ({ sender: m.sender.name, text: m.text })),
+      [currentUser.name, ...Object.keys(remotePeers).map((id) => allUsers.find((u) => u.id === id)?.name || 'Participant')]
+    );
+    setAiNotes(res.notes);
+  };
+
+  // Incoming Ring Screen
+  if (session.mode === 'incoming') {
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 380, textAlign: 'center', padding: 28 }}>
+          <div style={{ margin: '0 auto 14px' }}>
+            <Avatar name={session.caller?.name || 'Caller'} color={session.caller?.avatar_color} size={72} />
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, color: 'var(--brand-primary)', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+            <PhoneIncoming size={15} /> Incoming {session.type === 'video' ? 'Video' : 'Audio'} Call
+          </div>
+          <h3 style={{ fontSize: 20, marginBottom: 4 }}>{session.caller?.name || session.title}</h3>
+          <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 24 }}>
+            {session.caller?.title || 'Connectors Call'}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
+            <button className="btn btn-danger" onClick={handleDecline}>
+              <PhoneOff size={16} /> Decline
+            </button>
+            <button className="btn btn-secondary" onClick={() => handleAccept(false)}>
+              <Mic size={16} /> Audio
+            </button>
+            <button className="btn btn-primary" onClick={() => handleAccept(true)}>
+              <Video size={16} /> Video
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Outgoing Ringing Screen
+  if (session.mode === 'outgoing') {
+    return (
+      <div className="modal-backdrop">
+        <div className="modal-card" style={{ maxWidth: 380, textAlign: 'center', padding: 28 }}>
+          <h3 style={{ fontSize: 19, marginBottom: 6 }}>Calling {session.title}...</h3>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginBottom: 24 }}>
+            Waiting for participant to answer
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
+            <button className="btn btn-primary" onClick={() => onUpdateSession({ ...session, mode: 'active' })}>
+              Enter Call Room
+            </button>
+            <button className="btn btn-danger" onClick={handleEndCall}>
+              <PhoneOff size={16} /> Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Active Call / Group Meeting Room
+  const remoteEntries = Object.entries(remotePeers);
+
+  return (
+    <div className="modal-backdrop" style={{ padding: fullscreen ? 0 : 18 }}>
+      <div
+        ref={containerRef}
+        style={{
+          width: '100%',
+          height: '100%',
+          maxWidth: fullscreen ? '100%' : 1180,
+          maxHeight: fullscreen ? '100%' : '90vh',
+          background: '#0B1120',
+          color: '#FFFFFF',
+          borderRadius: fullscreen ? 0 : 18,
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          border: '1px solid rgba(255,255,255,0.1)',
+          position: 'relative',
+        }}
+      >
+        {/* Top Call Bar */}
+        <div style={{ padding: '12px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#10B981' }} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15 }}>{session.title}</div>
+              <div style={{ fontSize: 12, color: '#94A3B8' }}>
+                {formatDuration(elapsed)} {session.meetingCode ? `• Code: ${session.meetingCode}` : ''} {recording ? '• ● Recording' : ''}
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff' }}
+              onClick={() => setViewMode((v) => (v === 'gallery' ? 'speaker' : 'gallery'))}
+            >
+              {viewMode === 'gallery' ? <UserIcon size={14} /> : <LayoutGrid size={14} />}
+              {viewMode === 'gallery' ? 'Speaker View' : 'Gallery View'}
+            </button>
+            <button
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff' }}
+              onClick={() => setFullscreen((f) => !f)}
+            >
+              {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
+          </div>
+        </div>
+
+        {/* Teams-style Recording Banner */}
+        {(recording || recordingBy) && (
+          <div
+            style={{
+              padding: '7px 20px',
+              background: 'rgba(239, 68, 68, 0.16)',
+              borderBottom: '1px solid rgba(239, 68, 68, 0.35)',
+              color: '#FCA5A5',
+              fontSize: 12.5,
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <CircleDot size={14} color="#EF4444" />
+            <span>
+              Recording in progress — started by {recordingBy || currentUser.name}. It will be saved to Files & Chat when stopped.
+            </span>
+          </div>
+        )}
+
+        {/* Floating Reactions */}
+        <div style={{ position: 'absolute', bottom: 88, left: 28, display: 'flex', flexDirection: 'column', gap: 6, zIndex: 30, pointerEvents: 'none' }}>
+          {reactions.map((r) => (
+            <div key={r.id} style={{ background: 'rgba(15,23,42,0.8)', padding: '5px 11px', borderRadius: 999, fontSize: 14 }}>
+              {r.emoji} {r.name}
+            </div>
+          ))}
+        </div>
+
+        {/* Main Video Stage + Optional Side Panel */}
+        <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+          <div
+            style={{
+              flex: 1,
+              padding: 18,
+              display: 'grid',
+              gridTemplateColumns:
+                viewMode === 'speaker' || remoteEntries.length === 0
+                  ? '1fr'
+                  : 'repeat(auto-fit, minmax(280px, 1fr))',
+              gap: 14,
+              alignItems: 'center',
+              justifyItems: 'center',
+              overflowY: 'auto',
+            }}
+          >
+            {/* Local Video Tile */}
+            <div
+              style={{
+                width: '100%',
+                height: '100%',
+                minHeight: 240,
+                maxHeight: 460,
+                background: '#1E293B',
+                borderRadius: 14,
+                overflow: 'hidden',
+                position: 'relative',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: camOff && !screenSharing ? 'none' : 'block' }}
+              />
+              {camOff && !screenSharing && <Avatar name={currentUser.name} color={currentUser.avatar_color} size={76} />}
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: 10,
+                  left: 12,
+                  background: 'rgba(0,0,0,0.6)',
+                  padding: '4px 10px',
+                  borderRadius: 6,
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                }}
+              >
+                {currentUser.name} (You) {micMuted ? '• Muted' : ''}
+              </div>
+            </div>
+
+            {/* Remote Peer Video Tiles */}
+            {remoteEntries.map(([uid, stream]) => {
+              const peerUser = allUsers.find((u) => u.id === uid);
+              return (
+                <div
+                  key={uid}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    minHeight: 240,
+                    maxHeight: 460,
+                    background: '#1E293B',
+                    borderRadius: 14,
+                    overflow: 'hidden',
+                    position: 'relative',
+                  }}
+                >
+                  <video
+                    autoPlay
+                    playsInline
+                    muted={speakerMuted}
+                    ref={(el) => {
+                      if (el && el.srcObject !== stream) el.srcObject = stream;
+                    }}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      bottom: 10,
+                      left: 12,
+                      background: 'rgba(0,0,0,0.6)',
+                      padding: '4px 10px',
+                      borderRadius: 6,
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {peerUser?.name || 'Participant'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Side Panel: Chat / Participants / AI Notes */}
+          {sidePanel !== 'none' && (
+            <div style={{ width: 310, background: '#111827', borderLeft: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', padding: 14 }}>
+              <h4 style={{ fontSize: 14.5, marginBottom: 12, textTransform: 'capitalize' }}>
+                {sidePanel === 'ai' ? 'AI Meeting Notes' : `Meeting ${sidePanel}`}
+              </h4>
+
+              {sidePanel === 'chat' && (
+                <>
+                  <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {chatMsgs.map((m) => (
+                      <div key={m.id} style={{ background: 'rgba(255,255,255,0.06)', padding: '8px 10px', borderRadius: 8, fontSize: 13 }}>
+                        <div style={{ fontWeight: 700, fontSize: 12, color: '#67E8F9' }}>{m.sender.name}</div>
+                        <div>{m.text}</div>
+                        {m.fileUrl && (
+                          <video
+                            controls
+                            src={m.fileUrl}
+                            style={{ width: '100%', borderRadius: 6, marginTop: 6, maxHeight: 150 }}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!chatInput.trim()) return;
+                      getSocket()?.emit('meeting:chat', {
+                        meetingCode: session.meetingCode || session.callId,
+                        text: chatInput,
+                      });
+                      setChatInput('');
+                    }}
+                    style={{ display: 'flex', gap: 6, marginTop: 10 }}
+                  >
+                    <input
+                      className="input"
+                      placeholder="Send message..."
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      style={{ background: '#1E293B', borderColor: '#334155', color: '#fff' }}
+                    />
+                    <button type="submit" className="btn btn-primary btn-sm">
+                      <Send size={14} />
+                    </button>
+                  </form>
+                </>
+              )}
+
+              {sidePanel === 'participants' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+                    <Avatar name={currentUser.name} color={currentUser.avatar_color} size={30} />
+                    <span>{currentUser.name} (Host)</span>
+                  </div>
+                  {remoteEntries.map(([uid]) => {
+                    const u = allUsers.find((x) => x.id === uid);
+                    return (
+                      <div key={uid} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 13.5 }}>
+                        <span>{u?.name || uid}</span>
+                        <button
+                          className="btn btn-sm"
+                          style={{ background: 'rgba(255,255,255,0.1)', color: '#fff' }}
+                          onClick={() => getSocket()?.emit('meeting:mute-participant', { meetingCode: session.meetingCode, targetUserId: uid })}
+                        >
+                          Mute
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {sidePanel === 'ai' && (
+                <div style={{ flex: 1, overflowY: 'auto', fontSize: 13, whiteSpace: 'pre-line', lineHeight: 1.5, color: '#E2E8F0' }}>
+                  {aiNotes || 'Generating AI meeting notes...'}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Controls Bar */}
+        <div style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, borderTop: '1px solid rgba(255,255,255,0.08)', flexWrap: 'wrap' }}>
+          <button
+            className="btn"
+            style={{ background: micMuted ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={toggleMic}
+          >
+            {micMuted ? <MicOff size={17} /> : <Mic size={17} />}
+            {micMuted ? 'Unmute' : 'Mute'}
+          </button>
+
+          <button
+            className="btn"
+            style={{ background: camOff ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={toggleCam}
+          >
+            {camOff ? <VideoOff size={17} /> : <Video size={17} />}
+            {camOff ? 'Start Video' : 'Stop Video'}
+          </button>
+
+          <button
+            className="btn"
+            style={{ background: screenSharing ? '#06B6D4' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={toggleScreenShare}
+          >
+            <MonitorUp size={17} /> {screenSharing ? 'Stop Share' : 'Share Screen'}
+          </button>
+
+          <button
+            className="btn"
+            style={{ background: speakerMuted ? '#F59E0B' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={() => setSpeakerMuted((s) => !s)}
+            title="Speaker control"
+          >
+            {speakerMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+          </button>
+
+          <button
+            className="btn"
+            style={{ background: recording ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={toggleRecording}
+          >
+            <CircleDot size={17} /> {recording ? 'Stop Rec' : 'Record'}
+          </button>
+
+          {['👍', '❤️', '🎉'].map((em) => (
+            <button
+              key={em}
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 16 }}
+              onClick={() =>
+                getSocket()?.emit('meeting:reaction', {
+                  meetingCode: session.meetingCode || session.callId,
+                  emoji: em,
+                })
+              }
+            >
+              {em}
+            </button>
+          ))}
+
+          <button
+            className="btn"
+            style={{ background: sidePanel === 'chat' ? '#4F46E5' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={() => setSidePanel((p) => (p === 'chat' ? 'none' : 'chat'))}
+          >
+            <MessageSquare size={17} />
+          </button>
+
+          <button
+            className="btn"
+            style={{ background: sidePanel === 'participants' ? '#4F46E5' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
+          >
+            <Users size={17} />
+          </button>
+
+          <button
+            className="btn"
+            style={{ background: sidePanel === 'ai' ? '#4F46E5' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            onClick={generateMeetingNotes}
+          >
+            <Sparkles size={17} /> AI Notes
+          </button>
+
+          <button className="btn btn-danger" onClick={handleEndCall}>
+            <PhoneOff size={17} /> Leave
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

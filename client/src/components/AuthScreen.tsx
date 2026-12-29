@@ -29,7 +29,9 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
   const [resetNewPass, setResetNewPass] = useState('');
   const [forgotNotice, setForgotNotice] = useState('');
   const [forgotError, setForgotError] = useState('');
-  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  const googleClientId =
+    import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+    '711533074799-0m3m2fmumjubn3i0h4df2ppvj85nrkvd.apps.googleusercontent.com';
 
   const handleGoogleClick = () => {
     if (!googleClientId) {
@@ -39,6 +41,35 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
     const existingScript = document.getElementById('google-gsi-script');
     const launchGsi = () => {
       const g = (window as any).google;
+      if (g?.accounts?.oauth2) {
+        const tokenClient = g.accounts.oauth2.initTokenClient({
+          client_id: googleClientId,
+          scope: 'openid email profile',
+          callback: async (tokenResp: { access_token?: string; error?: string }) => {
+            if (tokenResp.error || !tokenResp.access_token) {
+              setError(tokenResp.error || 'Google sign-in was cancelled');
+              return;
+            }
+            setLoading(true);
+            try {
+              const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                headers: { Authorization: `Bearer ${tokenResp.access_token}` },
+              });
+              const profile = (await userInfoRes.json()) as { email?: string; name?: string };
+              if (!profile.email) throw new Error('Could not read Google email');
+              const res = await api.googleLogin({ email: profile.email, name: profile.name });
+              setToken(res.token);
+              onAuthenticated(res.user);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Google login failed');
+            } finally {
+              setLoading(false);
+            }
+          },
+        });
+        tokenClient.requestAccessToken();
+        return;
+      }
       if (!g?.accounts?.id) {
         setShowGoogleModal(true);
         return;

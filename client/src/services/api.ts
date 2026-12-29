@@ -188,9 +188,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ conversationId, channelId, messages }),
     }),
-      method: 'POST',
-      body: JSON.stringify({ conversationId, channelId }),
-    }),
   aiMeetingNotes: (title: string, chatMessages: Array<{ sender: string; text: string }>, participants: string[]) =>
     request<{ notes: string; actionItems: string[] }>('/ai/meeting-notes', {
       method: 'POST',

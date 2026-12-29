@@ -43,13 +43,15 @@ async function hydrateMessage(row: Record<string, unknown>) {
 }
 
 router.get('/conversations', async (req: AuthenticatedRequest, res) => {
+  const onlyHidden = req.query.onlyHidden === '1' ? 1 : 0;
   const convs = await db.all<Record<string, unknown>>(
     `SELECT c.*, cm.unread_count, cm.muted, cm.is_favorite, cm.is_hidden, cm.request_status, cm.last_read_at
      FROM conversations c
      JOIN conversation_members cm ON cm.conversation_id = c.id
-     WHERE cm.user_id = ? AND cm.is_hidden = 0
+     WHERE cm.user_id = ? AND cm.is_hidden = ?
      ORDER BY cm.is_favorite DESC, c.updated_at DESC`,
-    req.userId!
+    req.userId!,
+    onlyHidden
   );
 
   const enriched = await Promise.all(

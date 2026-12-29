@@ -139,7 +139,8 @@ export const ChatView: React.FC<Props> = ({
   onOpenNewChat,
 }) => {
   const [filter, setFilter] = useState('');
-  const [listFilter, setListFilter] = useState<'all' | 'unread' | 'favorites' | 'unmuted'>('all');
+  const [listFilter, setListFilter] = useState<'all' | 'unread' | 'favorites' | 'unmuted' | 'hidden'>('all');
+  const [hiddenConvs, setHiddenConvs] = useState<Conversation[]>([]);
   const [chatPaneWidth, setChatPaneWidth] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('connectors_chat_pane_width'));
@@ -678,7 +679,13 @@ export const ChatView: React.FC<Props> = ({
     setAiSuggestions(res.suggestions);
   };
 
-  const filteredConvs = conversations.filter((c) => {
+  useEffect(() => {
+    if (listFilter !== 'hidden') return;
+    api.getConversations(true).then((r) => setHiddenConvs(r.conversations)).catch(() => {});
+  }, [listFilter, conversations]);
+
+  const sourceConvs = listFilter === 'hidden' ? hiddenConvs : conversations;
+  const filteredConvs = sourceConvs.filter((c) => {
     const matchesText = getConvTitle(c).toLowerCase().includes(filter.toLowerCase());
     if (!matchesText) return false;
     if (listFilter === 'unread') return c.unread_count > 0;
@@ -1138,6 +1145,7 @@ export const ChatView: React.FC<Props> = ({
                 ['unread', 'Unread'],
                 ['favorites', 'Favourites'],
                 ['unmuted', 'Unmuted'],
+                ['hidden', 'Hidden'],
               ] as const
             ).map(([k, label]) => (
               <button
@@ -1338,12 +1346,16 @@ export const ChatView: React.FC<Props> = ({
                       type="button"
                       className="menu-item"
                       onClick={async () => {
-                        await api.updateConversation(c.id, { is_hidden: true });
+                        const nextHidden = !c.is_hidden;
+                        await api.updateConversation(c.id, { is_hidden: nextHidden });
+                        if (listFilter === 'hidden') {
+                          api.getConversations(true).then((r) => setHiddenConvs(r.conversations)).catch(() => {});
+                        }
                         onRefreshConversations();
                         setConvMenuId(null);
                       }}
                     >
-                      <EyeOff size={14} /> Hide
+                      <EyeOff size={14} /> {c.is_hidden ? 'Unhide' : 'Hide'}
                     </button>
                     {c.type === 'group' && (
                       <>

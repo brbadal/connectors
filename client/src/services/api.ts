@@ -92,7 +92,8 @@ export const api = {
   unblockUser: (blockedId: string) => request(`/users/unblock/${blockedId}`, { method: 'DELETE' }),
 
   // Chat
-  getConversations: () => request<{ conversations: any[] }>('/chat/conversations'),
+  getConversations: (onlyHidden = false) =>
+    request<{ conversations: any[] }>(onlyHidden ? '/chat/conversations?onlyHidden=1' : '/chat/conversations'),
   createConversation: (data: { type?: 'dm' | 'group'; name?: string; memberIds: string[] }) =>
     request<{ conversationId: string }>('/chat/conversations', { method: 'POST', body: JSON.stringify(data) }),
   updateConversation: (

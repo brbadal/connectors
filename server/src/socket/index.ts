@@ -189,7 +189,6 @@ export function setupSocket(io: Server): void {
       'call:initiate',
       async ({ targetUserIds, type, isGroup, roomId }: { targetUserIds: string[]; type: 'audio' | 'video'; isGroup?: boolean; roomId?: string }) => {
         const callId = roomId || `call-${uuid().slice(0, 8)}`;
-        const caller = await db.get('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId);
         activeCalls.set(callId, {
           id: callId,
           callerId: userId,
@@ -199,8 +198,12 @@ export function setupSocket(io: Server): void {
           startedAt: Date.now(),
           answered: false,
         });
-
         socket.join(`call:${callId}`);
+
+        const caller = await db.get('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId);
+        // If caller cancelled while db.get was in flight, abort ringing callees
+        if (!activeCalls.has(callId)) return;
+
         for (const targetId of targetUserIds) {
           io.to(`user:${targetId}`).emit('call:incoming', {
             callId,

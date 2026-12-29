@@ -219,6 +219,11 @@ export function setupSocket(io: Server): void {
         info.answered = true;
         info.joinedUserIds.add(userId);
         broadcastCallActiveUpdate(io, info, true);
+        for (const pid of info.participants) {
+          if (pid !== userId && !info.joinedUserIds.has(pid)) {
+            socket.emit('call:invited', { callId, targetUserId: pid, invitedByName: 'Host' });
+          }
+        }
       }
       socket.join(`call:${callId}`);
       socket.to(`call:${callId}`).emit('call:accepted', { callId, userId });
@@ -233,6 +238,11 @@ export function setupSocket(io: Server): void {
       info.answered = true;
       info.joinedUserIds.add(userId);
       socket.join(`call:${callId}`);
+      for (const pid of info.participants) {
+        if (pid !== userId && !info.joinedUserIds.has(pid)) {
+          socket.emit('call:invited', { callId, targetUserId: pid, invitedByName: 'Host' });
+        }
+      }
       socket.to(`call:${callId}`).emit('call:accepted', { callId, userId });
       broadcastCallActiveUpdate(io, info, true);
     });
@@ -310,11 +320,19 @@ export function setupSocket(io: Server): void {
           type: type || info?.type || 'audio',
           isGroup: Boolean(isGroup ?? true),
         });
-        io.to(`call:${callId}`).emit('call:invited', {
+        const invitedPayload = {
           callId,
           targetUserId,
           invitedByName: caller.name || 'Participant',
-        });
+        };
+        io.to(`call:${callId}`).emit('call:invited', invitedPayload);
+        if (info) {
+          for (const pid of info.participants) {
+            if (pid !== targetUserId) {
+              io.to(`user:${pid}`).emit('call:invited', invitedPayload);
+            }
+          }
+        }
       }
     );
 

@@ -1200,20 +1200,20 @@ export const ChatView: React.FC<Props> = ({
                         title="Muted"
                         style={{
                           position: 'absolute',
-                          top: -2,
-                          right: -2,
-                          width: 16,
-                          height: 16,
+                          top: -3,
+                          right: -3,
+                          width: 20,
+                          height: 20,
                           borderRadius: '50%',
-                          background: 'var(--bg-surface)',
-                          border: '1.5px solid var(--border-subtle)',
+                          background: '#475569',
+                          border: '2px solid var(--bg-surface)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
                           pointerEvents: 'none',
                         }}
                       >
-                        <BellOff size={10} color="var(--text-muted)" />
+                        <BellOff size={12} color="#FFFFFF" strokeWidth={2.4} />
                       </span>
                     )}
                   </div>

@@ -539,6 +539,12 @@ export const WebRTCCallModal: React.FC<Props> = ({
   // Active Call / Group Meeting Room
   const remoteEntries = Object.entries(remotePeers);
   const totalJoined = 1 + remoteEntries.length;
+  const displayTitle =
+    remoteEntries.length > 1
+      ? remoteEntries
+          .map(([pid]) => allUsers.find((u) => u.id === pid)?.name || 'Participant')
+          .join(', ')
+      : session.title;
 
   return (
     <div
@@ -574,7 +580,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10B981', flexShrink: 0 }} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {session.title}
+                  {displayTitle}
                 </div>
                 <div style={{ fontSize: 11.5, color: '#94A3B8' }}>
                   {formatDuration(elapsed)} • {totalJoined} in call {screenSharing ? '• Sharing' : ''}
@@ -630,7 +636,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#10B981' }} />
             <div>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>{session.title}</div>
+              <div style={{ fontWeight: 700, fontSize: 15 }}>{displayTitle}</div>
               <div style={{ fontSize: 12, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <span>{formatDuration(elapsed)}</span>
                 <span>•</span>

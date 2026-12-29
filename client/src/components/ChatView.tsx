@@ -37,6 +37,7 @@ import {
   Mail,
   Users,
   UserPlus,
+  UserMinus,
   CheckSquare,
   Ban,
   BookPlus,
@@ -361,7 +362,7 @@ export const ChatView: React.FC<Props> = ({
       ? [
           ...activeConv.members.filter((m) => m.id !== currentUser.id),
           ...(activeConv.type === 'group'
-            ? [{ id: 'everyone', name: 'everyone', avatar_color: '#0F766E', title: 'Notify all members', status: 'online' as const }]
+            ? [{ id: 'everyone', name: 'everyone', avatar_color: '#2B6CB0', title: 'Notify all members', status: 'online' as const }]
             : []),
         ].filter((u) => u.name.toLowerCase().includes(mentionQuery))
       : [];
@@ -649,7 +650,7 @@ export const ChatView: React.FC<Props> = ({
         id: u.id,
         name: u.name,
         email: u.email || `${u.name.toLowerCase().replace(/\s+/g, '.')}@connectors.io`,
-        avatar_color: u.avatar_color || '#0F766E',
+        avatar_color: u.avatar_color || '#2B6CB0',
         title: u.title || 'Team Member',
         department: u.department || 'Workspace',
         status: u.status || 'online',
@@ -1821,27 +1822,38 @@ export const ChatView: React.FC<Props> = ({
                             ref={(el) => {
                               msgRefs.current[msg.id] = el;
                             }}
-                            style={{ display: 'flex', justifyContent: 'center', margin: '4px 0' }}
+                            style={{ display: 'flex', justifyContent: 'flex-start', padding: '4px 10px', margin: '2px 0' }}
                           >
-                            <div
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 8,
-                                padding: '5px 14px',
-                                borderRadius: 999,
-                                background: 'var(--bg-surface)',
-                                border: '1px solid var(--border-subtle)',
-                                fontSize: 12.5,
-                                color: 'var(--text-secondary)',
-                              }}
-                            >
-                              <Phone size={13} color="var(--brand-primary)" />
-                              <span>{msg.content}</span>
-                              <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                                • {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                              </span>
-                            </div>
+                            {(() => {
+                              const lower = (msg.content || '').toLowerCase();
+                              const SysIcon =
+                                lower.includes('removed') || lower.includes('left the group')
+                                  ? UserMinus
+                                  : lower.includes('added')
+                                  ? UserPlus
+                                  : lower.includes('renamed')
+                                  ? Edit3
+                                  : lower.includes('video')
+                                  ? Video
+                                  : Phone;
+                              return (
+                                <div
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                    fontSize: 13,
+                                    color: 'var(--text-secondary)',
+                                  }}
+                                >
+                                  <SysIcon size={15} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
+                                  <span>{msg.content}</span>
+                                  <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
+                                    {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </span>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </React.Fragment>
                       );

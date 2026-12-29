@@ -12,7 +12,7 @@ interface Props {
 
 export const Avatar: React.FC<Props> = ({
   name,
-  color = '#0F766E',
+  color = '#2B6CB0',
   avatarUrl,
   size = 38,
   status,

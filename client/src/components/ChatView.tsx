@@ -1600,11 +1600,7 @@ export const ChatView: React.FC<Props> = ({
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
                 {(() => {
                   const matchingCall = activeJoinableCalls.find(
-                    (ac) =>
-                      ac.groupConvId === activeConv.id ||
-                      (activeConv.type === 'dm' &&
-                        activeConv.members.every((m) => ac.participants.includes(m.id)) &&
-                        ac.participants.length === 2)
+                    (ac) => ac.groupConvId && ac.groupConvId === activeConv.id
                   );
                   if (!matchingCall || !onRejoinCall) return null;
                   return (

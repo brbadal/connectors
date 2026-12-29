@@ -17,8 +17,44 @@ const activeCalls = new Map<
     type: 'audio' | 'video';
     startedAt: number;
     answered: boolean;
+    groupConvId?: string;
   }
 >();
+
+export function getActiveCallsForUser(userId: string) {
+  const list: Array<{
+    callId: string;
+    type: 'audio' | 'video';
+    participants: string[];
+    joinedCount: number;
+    groupConvId?: string;
+  }> = [];
+  for (const c of activeCalls.values()) {
+    if (c.participants.includes(userId) && c.joinedUserIds.size > 0) {
+      list.push({
+        callId: c.id,
+        type: c.type,
+        participants: c.participants,
+        joinedCount: c.joinedUserIds.size,
+        groupConvId: c.groupConvId,
+      });
+    }
+  }
+  return list;
+}
+
+function broadcastCallActiveUpdate(io: Server, info: NonNullable<ReturnType<typeof activeCalls.get>>, active: boolean) {
+  for (const pid of info.participants) {
+    io.to(`user:${pid}`).emit('call:active-update', {
+      callId: info.id,
+      type: info.type,
+      participants: info.participants,
+      joinedCount: active ? info.joinedUserIds.size : 0,
+      groupConvId: info.groupConvId,
+      active,
+    });
+  }
+}
 
 async function postCallSystemMessage(io: Server, userA: string, userB: string, text: string) {
   const conv = await db.get<{ id: string }>(
@@ -169,9 +205,23 @@ export function setupSocket(io: Server): void {
       if (info) {
         info.answered = true;
         info.joinedUserIds.add(userId);
+        broadcastCallActiveUpdate(io, info, true);
       }
       socket.join(`call:${callId}`);
       socket.to(`call:${callId}`).emit('call:accepted', { callId, userId });
+    });
+
+    socket.on('call:rejoin', ({ callId }: { callId: string }) => {
+      const info = activeCalls.get(callId);
+      if (!info) return;
+      if (!info.participants.includes(userId)) {
+        info.participants.push(userId);
+      }
+      info.answered = true;
+      info.joinedUserIds.add(userId);
+      socket.join(`call:${callId}`);
+      socket.to(`call:${callId}`).emit('call:accepted', { callId, userId });
+      broadcastCallActiveUpdate(io, info, true);
     });
 
     socket.on(
@@ -192,6 +242,53 @@ export function setupSocket(io: Server): void {
         if (info && !info.participants.includes(targetUserId)) {
           info.participants.push(targetUserId);
         }
+
+        // Auto-create a group conversation when a 3rd+ participant is invited into a call
+        if (info && info.participants.length >= 3) {
+          const now = new Date().toISOString();
+          if (!info.groupConvId) {
+            const convId = `conv-${uuid().slice(0, 8)}`;
+            const memberNames: string[] = [];
+            for (const pid of info.participants) {
+              const u = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', pid);
+              if (u?.name) memberNames.push(u.name.split(' ')[0]);
+            }
+            const groupName = memberNames.slice(0, 3).join(', ') + (memberNames.length > 3 ? ` +${memberNames.length - 3}` : '');
+            await db.run(
+              `INSERT INTO conversations (id, type, name, avatar_color, created_by, created_at, updated_at)
+               VALUES (?, 'group', ?, '#2B6CB0', ?, ?, ?)`,
+              convId,
+              groupName || 'Call Group',
+              info.callerId,
+              now,
+              now
+            );
+            for (const pid of info.participants) {
+              await db.run(
+                `INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, unread_count, request_status, last_read_at)
+                 VALUES (?, ?, ?, 0, 'accepted', ?)`,
+                convId,
+                pid,
+                pid === info.callerId ? 'admin' : 'member',
+                now
+              );
+            }
+            info.groupConvId = convId;
+          } else {
+            await db.run(
+              `INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, unread_count, request_status, last_read_at)
+               VALUES (?, ?, 'member', 0, 'accepted', ?)`,
+              info.groupConvId,
+              targetUserId,
+              now
+            );
+          }
+          for (const pid of info.participants) {
+            io.to(`user:${pid}`).emit('conversation:created', { conversationId: info.groupConvId });
+          }
+          broadcastCallActiveUpdate(io, info, true);
+        }
+
         const caller = (await db.get<{ name?: string }>('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId)) || {};
         io.to(`user:${targetUserId}`).emit('call:incoming', {
           callId,
@@ -289,8 +386,10 @@ export function setupSocket(io: Server): void {
             userId,
             userName: ender?.name || 'Participant',
           });
+          broadcastCallActiveUpdate(io, info, true);
           return;
         }
+        broadcastCallActiveUpdate(io, info, false);
 
         const duration = info.answered ? Math.max(1, Math.round((Date.now() - info.startedAt) / 1000)) : 0;
         const status = info.answered ? 'ended' : 'missed';

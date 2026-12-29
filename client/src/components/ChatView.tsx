@@ -84,6 +84,8 @@ interface Props {
   onSelectConv: (id: string) => void;
   onRefreshConversations: () => void;
   onStartCall: (targetUserIds: string[], type: 'audio' | 'video', isGroup: boolean) => void;
+  activeJoinableCalls?: Array<{ callId: string; type: 'audio' | 'video'; participants: string[]; joinedCount: number; groupConvId?: string }>;
+  onRejoinCall?: (call: { callId: string; type: 'audio' | 'video'; participants: string[]; groupConvId?: string }) => void;
   onOpenNewChat: () => void;
 }
 
@@ -132,6 +134,8 @@ export const ChatView: React.FC<Props> = ({
   onSelectConv,
   onRefreshConversations,
   onStartCall,
+  activeJoinableCalls = [],
+  onRejoinCall,
   onOpenNewChat,
 }) => {
   const [filter, setFilter] = useState('');
@@ -1591,6 +1595,31 @@ export const ChatView: React.FC<Props> = ({
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+                {(() => {
+                  const matchingCall = activeJoinableCalls.find(
+                    (ac) =>
+                      ac.groupConvId === activeConv.id ||
+                      (activeConv.type === 'dm' &&
+                        activeConv.members.every((m) => ac.participants.includes(m.id)) &&
+                        ac.participants.length === 2)
+                  );
+                  if (!matchingCall || !onRejoinCall) return null;
+                  return (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => onRejoinCall(matchingCall)}
+                      style={{
+                        background: '#10B981',
+                        color: '#FFFFFF',
+                        fontWeight: 700,
+                      }}
+                      title="Rejoin ongoing call"
+                    >
+                      <Phone size={14} /> Rejoin ({matchingCall.joinedCount})
+                    </button>
+                  );
+                })()}
                 {activeConv.type === 'group' ? (
                   <>
                     <button

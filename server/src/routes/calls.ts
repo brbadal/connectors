@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import { v4 as uuid } from 'uuid';
 import { db } from '../db/database.js';
+import { getActiveCallsForUser } from '../socket/index.js';
 import { requireAuth, type AuthenticatedRequest } from '../utils/auth.js';
 
 const router = Router();
 router.use(requireAuth);
+
+router.get('/active', (req: AuthenticatedRequest, res) => {
+  res.json({ calls: getActiveCallsForUser(req.userId!) });
+});
 
 router.get('/', async (req: AuthenticatedRequest, res) => {
   const rows = await db.all<Record<string, unknown>>('SELECT * FROM calls ORDER BY started_at DESC LIMIT 50');

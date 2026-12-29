@@ -20,6 +20,7 @@ import {
   Send,
   UserPlus,
   Check,
+  ChevronDown,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { getSocket } from '../services/socket';
@@ -72,6 +73,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [aiNotes, setAiNotes] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [expandedTileId, setExpandedTileId] = useState<string | null>(null);
+  const [minimized, setMinimized] = useState(false);
   const [inviteSearch, setInviteSearch] = useState('');
   const [invitedIds, setInvitedIds] = useState<string[]>([]);
 
@@ -539,7 +541,73 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const totalJoined = 1 + remoteEntries.length;
 
   return (
-    <div className="modal-backdrop" style={{ padding: fullscreen ? 0 : 18 }}>
+    <div
+      className={minimized ? undefined : 'modal-backdrop'}
+      style={
+        minimized
+          ? {
+              position: 'fixed',
+              bottom: 20,
+              right: 20,
+              width: 340,
+              zIndex: 95,
+              pointerEvents: 'auto',
+            }
+          : { padding: fullscreen ? 0 : 18 }
+      }
+    >
+      {minimized && (
+        <div
+          style={{
+            background: '#0F172A',
+            color: '#FFFFFF',
+            borderRadius: 14,
+            padding: '12px 14px',
+            border: '1px solid rgba(255,255,255,0.16)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10B981', flexShrink: 0 }} />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {session.title}
+                </div>
+                <div style={{ fontSize: 11.5, color: '#94A3B8' }}>
+                  {formatDuration(elapsed)} • {totalJoined} in call {screenSharing ? '• Sharing' : ''}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', padding: '5px 8px' }}
+              onClick={() => setMinimized(false)}
+              title="Expand call window"
+            >
+              <Maximize2 size={14} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: micMuted ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+              onClick={toggleMic}
+            >
+              {micMuted ? <MicOff size={14} /> : <Mic size={14} />}
+              {micMuted ? 'Unmute' : 'Mute'}
+            </button>
+            <button type="button" className="btn btn-danger btn-sm" onClick={handleEndCall}>
+              <PhoneOff size={14} /> Leave
+            </button>
+          </div>
+        </div>
+      )}
+
       <div
         ref={containerRef}
         style={{
@@ -550,7 +618,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
           background: '#0B1120',
           color: '#FFFFFF',
           borderRadius: fullscreen ? 0 : 18,
-          display: 'flex',
+          display: minimized ? 'none' : 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
           border: '1px solid rgba(255,255,255,0.1)',
@@ -576,6 +644,14 @@ export const WebRTCCallModal: React.FC<Props> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff' }}
+              onClick={() => setMinimized(true)}
+              title="Minimize call so you can view other chats"
+            >
+              <ChevronDown size={15} /> Minimize
+            </button>
             <button
               className="btn btn-sm"
               style={{ background: 'rgba(255,255,255,0.1)', color: '#fff' }}

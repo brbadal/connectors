@@ -155,6 +155,7 @@ export const api = {
     request(`/meetings/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteMeeting: (id: string) => request(`/meetings/${id}`, { method: 'DELETE' }),
   getCalls: () => request<{ calls: any[] }>('/calls'),
+  getActiveCalls: () => request<{ calls: any[] }>('/calls/active'),
 
   // Files
   getFiles: (q = '') => request<{ files: any[] }>(`/files?q=${encodeURIComponent(q)}`),

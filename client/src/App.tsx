@@ -46,6 +46,9 @@ export const App: React.FC = () => {
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [showNewChat, setShowNewChat] = useState(false);
   const [callSession, setCallSession] = useState<ActiveCallSession | null>(null);
+  const [activeJoinableCalls, setActiveJoinableCalls] = useState<
+    Array<{ callId: string; type: 'audio' | 'video'; participants: string[]; joinedCount: number; groupConvId?: string }>
+  >([]);
   const [e2eePrivateKey, setE2eePrivateKey] = useState<CryptoKey | null>(null);
   const e2eeKeyRef = useRef<CryptoKey | null>(null);
   const usersRef = useRef<User[]>([]);
@@ -91,14 +94,16 @@ export const App: React.FC = () => {
   };
 
   const loadWorkspaceData = async () => {
-    const [uRes, cRes, nRes] = await Promise.all([
+    const [uRes, cRes, nRes, acRes] = await Promise.all([
       api.getAllUsers(),
       api.getConversations(),
       api.getNotifications(),
+      api.getActiveCalls().catch(() => ({ calls: [] })),
     ]);
     setAllUsers(uRes.users);
     setConversations(cRes.conversations);
     setNotifications(nRes.notifications);
+    setActiveJoinableCalls(acRes.calls || []);
     const urlConv = new URLSearchParams(window.location.search).get('conv');
     if (urlConv && cRes.conversations.some((c: Conversation) => c.id === urlConv)) {
       setActiveConvId(urlConv);
@@ -224,10 +229,31 @@ export const App: React.FC = () => {
 
     sock.on('call:ended', ({ callId, endedBy, endedByName }: { callId?: string; endedBy?: string; endedByName?: string }) => {
       setCallSession((prev) => (prev && (!callId || prev.callId === callId) ? null : prev));
+      if (callId) {
+        setActiveJoinableCalls((prev) => prev.filter((c) => c.callId !== callId));
+      }
       if (endedBy && endedBy !== user.id) {
         pushToast('Call ended', `${endedByName || 'Participant'} ended the call`);
       }
     });
+
+    sock.on(
+      'call:active-update',
+      (data: {
+        callId: string;
+        type: 'audio' | 'video';
+        participants: string[];
+        joinedCount: number;
+        groupConvId?: string;
+        active: boolean;
+      }) => {
+        setActiveJoinableCalls((prev) => {
+          const filtered = prev.filter((c) => c.callId !== data.callId);
+          if (!data.active || data.joinedCount === 0) return filtered;
+          return [...filtered, data];
+        });
+      }
+    );
 
     return () => {
       disconnectSocket();
@@ -250,6 +276,24 @@ export const App: React.FC = () => {
       isGroup,
       title: names || 'Call',
       targetUserIds,
+    });
+  };
+
+  const handleRejoinCall = (call: { callId: string; type: 'audio' | 'video'; participants: string[]; groupConvId?: string }) => {
+    const sock = connectSocket();
+    sock.emit('call:rejoin', { callId: call.callId });
+    const names = call.participants
+      .filter((id) => id !== user?.id)
+      .map((id) => allUsers.find((u) => u.id === id)?.name)
+      .filter(Boolean)
+      .join(', ');
+    setCallSession({
+      callId: call.callId,
+      mode: 'active',
+      type: call.type,
+      isGroup: call.participants.length > 2,
+      title: names || 'Ongoing Call',
+      targetUserIds: call.participants.filter((id) => id !== user?.id),
     });
   };
 
@@ -352,6 +396,8 @@ export const App: React.FC = () => {
           onSelectConv={setActiveConvId}
           onRefreshConversations={() => api.getConversations().then((r) => setConversations(r.conversations))}
           onStartCall={handleStartCall}
+          activeJoinableCalls={activeJoinableCalls}
+          onRejoinCall={handleRejoinCall}
           onOpenNewChat={() => setShowNewChat(true)}
         />
       )}

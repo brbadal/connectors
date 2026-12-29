@@ -181,6 +181,7 @@ export const App: React.FC = () => {
           preview = await decryptMessage(preview, user.id, e2eeKeyRef.current, uMap);
         }
         const conv = convsRef.current.find((c) => c.id === msg.conversation_id);
+        if (conv?.muted) return;
         const senderName = msg.sender?.name || 'Colleague';
         const isGroup = conv?.type === 'group';
         const toastTitle = isGroup ? conv?.name || 'Group Chat' : senderName;
@@ -201,7 +202,10 @@ export const App: React.FC = () => {
 
     sock.on('notification:new', (n: any) => {
       api.getNotifications().then((r) => setNotifications(r.notifications));
-      if (!user.notification_prefs?.dnd) {
+      const mutedConv = n.metadata?.conversationId
+        ? convsRef.current.find((c) => c.id === n.metadata.conversationId)?.muted
+        : false;
+      if (!user.notification_prefs?.dnd && !mutedConv) {
         pushToast(n.title, n.body, {
           type: n.type,
           link: n.link,
@@ -348,7 +352,7 @@ export const App: React.FC = () => {
   }
 
   const unreadNotifications = notifications.filter((n) => !n.is_read).length;
-  const unreadChats = conversations.reduce((acc, c) => acc + (c.unread_count || 0), 0);
+  const unreadChats = conversations.filter((c) => !c.muted).reduce((acc, c) => acc + (c.unread_count || 0), 0);
 
   return (
     <div className="app-shell">

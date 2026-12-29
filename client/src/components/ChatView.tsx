@@ -1198,7 +1198,11 @@ export const ChatView: React.FC<Props> = ({
                           Request
                         </span>
                       ) : (
-                        c.unread_count > 0 && <span className="badge">{c.unread_count}</span>
+                        c.unread_count > 0 && (
+                          <span className="badge" style={c.muted ? { background: '#94A3B8' } : undefined}>
+                            {c.unread_count}
+                          </span>
+                        )
                       )}
                     </div>
                     <div

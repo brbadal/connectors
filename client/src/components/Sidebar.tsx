@@ -159,7 +159,7 @@ export const Sidebar: React.FC<Props> = ({
         </div>
 
         <button className="profile-pill" onClick={() => setStatusMenuOpen((o) => !o)} title={user.name}>
-          <Avatar name={user.name} color={user.avatar_color} size={34} status={user.status} showPresence />
+          <Avatar name={user.name} color={user.avatar_color} avatarUrl={user.avatar_url} size={34} status={user.status} showPresence />
           <div className="profile-meta">
             <div className="name">{user.name}</div>
             <div className="status-text">{user.custom_status || user.status}</div>

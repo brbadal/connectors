@@ -10,6 +10,7 @@ import {
   sanitizeUser,
   type AuthenticatedRequest,
 } from '../utils/auth.js';
+import { sendResetCodeEmail } from '../utils/mailer.js';
 
 const router = Router();
 const COLORS = ['#4F46E5', '#06B6D4', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#3B82F6'];
@@ -209,26 +210,66 @@ router.delete('/sessions/:id', requireAuth, (req: AuthenticatedRequest, res) => 
 });
 
 router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res) => {
-  const { name, title, department, avatar_color, theme } = req.body as Record<string, string | undefined>;
+  const { name, email, title, department, avatar_color, avatar_url, theme } = req.body as Record<string, string | undefined>;
   const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as Record<string, unknown>;
   if (!existing) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
 
+  let nextEmail = String(existing.email);
+  if (email !== undefined && email.trim()) {
+    const normalized = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+      res.status(400).json({ error: 'Please enter a valid email address' });
+      return;
+    }
+    if (normalized !== nextEmail) {
+      const taken = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(normalized, req.userId!);
+      if (taken) {
+        res.status(409).json({ error: 'This email is already in use by another account' });
+        return;
+      }
+      nextEmail = normalized;
+    }
+  }
+
   db.prepare(`
-    UPDATE users SET name = ?, title = ?, department = ?, avatar_color = ?, theme = ? WHERE id = ?
+    UPDATE users SET name = ?, email = ?, title = ?, department = ?, avatar_color = ?, avatar_url = ?, theme = ? WHERE id = ?
   `).run(
     name?.trim() || String(existing.name),
+    nextEmail,
     title?.trim() ?? String(existing.title),
     department?.trim() ?? String(existing.department),
     avatar_color || String(existing.avatar_color),
+    avatar_url !== undefined ? avatar_url : String(existing.avatar_url || ''),
     theme === 'dark' || theme === 'light' ? theme : String(existing.theme),
     req.userId!
   );
 
   const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as Record<string, unknown>;
+  const io = req.app.get('io');
+  if (io) {
+    io.emit('users:updated', { userId: req.userId! });
+  }
   res.json({ user: sanitizeUser(updated) });
+});
+
+router.delete('/account', requireAuth, (req: AuthenticatedRequest, res) => {
+  const userId = req.userId!;
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM notifications WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM contacts WHERE user_id = ? OR contact_id = ?').run(userId, userId);
+  db.prepare('DELETE FROM blocked_users WHERE user_id = ? OR blocked_id = ?').run(userId, userId);
+  db.prepare('DELETE FROM conversation_members WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM team_members WHERE user_id = ?').run(userId);
+  db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+
+  const io = req.app.get('io');
+  if (io) {
+    io.emit('users:updated', { userId });
+  }
+  res.json({ ok: true });
 });
 
 router.patch('/password', requireAuth, (req: AuthenticatedRequest, res) => {
@@ -248,7 +289,7 @@ router.patch('/password', requireAuth, (req: AuthenticatedRequest, res) => {
 
 const resetCodes = new Map<string, { code: string; expiresAt: number }>();
 
-router.post('/forgot-password', (req, res) => {
+router.post('/forgot-password', async (req, res) => {
   const { email } = req.body as { email?: string };
   const normalizedEmail = (email || '').trim().toLowerCase();
   if (!normalizedEmail) {
@@ -262,10 +303,18 @@ router.post('/forgot-password', (req, res) => {
   }
   const code = String(Math.floor(100000 + Math.random() * 900000));
   resetCodes.set(normalizedEmail, { code, expiresAt: Date.now() + 10 * 60 * 1000 });
+
+  const mailResult = await sendResetCodeEmail(normalizedEmail, code);
+  if (!mailResult.sent) {
+    res.status(503).json({
+      error: 'Email delivery is not configured on the server yet. Set SMTP_USER & SMTP_PASS (or RESEND_API_KEY) on Render to send reset codes.',
+    });
+    return;
+  }
+
   res.json({
     ok: true,
-    demoCode: code,
-    message: 'Verification code generated (valid for 10 minutes).',
+    message: `We sent a 6-digit verification code to ${normalizedEmail}. Please check your inbox.`,
   });
 });
 

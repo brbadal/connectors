@@ -259,6 +259,18 @@ export const ChatView: React.FC<Props> = ({
     if (!activeConvId) return;
     let cancelled = false;
 
+    // Reset composer reply/staged state and focus composer when switching chats
+    setReplyTo(null);
+    setEditingMsgId(null);
+    setStagedFiles([]);
+    setStagedImages([]);
+    setTypingUsers([]);
+    setMentionQuery(null);
+    setShowAiMenu(false);
+    setShowEmojis(false);
+    setShowGifs(false);
+    requestAnimationFrame(() => composerRef.current?.focus());
+
     const load = async () => {
       const res = await api.getMessages(activeConvId);
       const decrypted = await Promise.all((res.messages as Message[]).map(decryptMsgObj));
@@ -381,6 +393,12 @@ export const ChatView: React.FC<Props> = ({
       }));
       setStagedFiles((prev) => [...prev, ...nextFiles]);
     }
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
+
+  const startReply = (msg: Message) => {
+    setReplyTo(msg);
+    requestAnimationFrame(() => composerRef.current?.focus());
   };
 
   const removeStagedFile = (id: string) => {
@@ -426,6 +444,9 @@ export const ChatView: React.FC<Props> = ({
     if (!activeConvId) return;
     if (!text.trim() && stagedImages.length === 0 && stagedFiles.length === 0) return;
 
+    const caption = text.trim();
+    const replyId = replyTo?.id;
+
     if (stagedFiles.length > 0) {
       setSendingFiles(true);
       try {
@@ -443,19 +464,23 @@ export const ChatView: React.FC<Props> = ({
           });
         }
 
-        const caption = text.trim();
         const isSingleVideo = stagedFiles.length === 1 && stagedFiles[0].file.type.startsWith('video/');
-        setText('');
         setStagedFiles([]);
-        setReplyTo(null);
+        if (stagedImages.length === 0) {
+          setText('');
+          setReplyTo(null);
+        }
 
         await api.sendMessage(activeConvId, {
           content: caption,
           type: isSingleVideo ? 'video' : 'file',
           attachments: uploadedFiles,
-          replyToId: replyTo?.id,
+          replyToId: replyId,
         });
         onRefreshConversations();
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Failed to upload file. Please try again.');
+        return;
       } finally {
         setSendingFiles(false);
       }
@@ -482,18 +507,19 @@ export const ChatView: React.FC<Props> = ({
           URL.revokeObjectURL(item.previewUrl);
         }
 
-        const caption = text.trim();
         setText('');
         setStagedImages([]);
         setReplyTo(null);
 
         await api.sendMessage(activeConvId, {
-          content: caption,
+          content: stagedFiles.length === 0 ? caption : '',
           type: 'image',
           attachments: uploadedAttachments,
-          replyToId: replyTo?.id,
+          replyToId: replyId,
         });
         onRefreshConversations();
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Failed to upload image. Please try again.');
       } finally {
         setSendingFiles(false);
       }
@@ -588,7 +614,10 @@ export const ChatView: React.FC<Props> = ({
   const loadAiSummary = async () => {
     if (!activeConvId) return;
     setDrawer('ai');
-    const res = await api.aiSummarize(activeConvId);
+    const readable = messages
+      .filter((m) => !m.is_deleted && m.type !== 'system' && m.content)
+      .map((m) => ({ sender: m.sender?.name || 'Member', content: m.content }));
+    const res = await api.aiSummarize(activeConvId, undefined, readable);
     setAiSummary({ summary: res.summary, actionItems: res.actionItems });
   };
 
@@ -1527,25 +1556,45 @@ export const ChatView: React.FC<Props> = ({
                     </div>
                     <div style={{ maxHeight: 200, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
                       {activeConv.members.map((m) => (
-                        <button
+                        <div
                           key={m.id}
-                          type="button"
-                          className="menu-item"
-                          onClick={() => {
-                            openUserProfile(m);
-                            setShowPeoplePopover(false);
-                          }}
+                          style={{ display: 'flex', alignItems: 'center', gap: 6 }}
                         >
-                          <Avatar name={m.name} color={m.avatar_color} size={26} status={m.status} showPresence />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {m.name}
+                          <button
+                            type="button"
+                            className="menu-item"
+                            style={{ flex: 1, minWidth: 0 }}
+                            onClick={() => {
+                              openUserProfile(m);
+                              setShowPeoplePopover(false);
+                            }}
+                          >
+                            <Avatar name={m.name} color={m.avatar_color} avatarUrl={m.avatar_url} size={26} status={m.status} showPresence />
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {m.name}
+                              </div>
+                              {m.id === currentUser.id && (
+                                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>You</div>
+                              )}
                             </div>
-                            {m.id === currentUser.id && (
-                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>You</div>
-                            )}
-                          </div>
-                        </button>
+                          </button>
+                          {activeConv.type === 'group' && m.id !== currentUser.id && (
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              title={`Remove ${m.name} from group`}
+                              style={{ color: 'var(--danger)', flexShrink: 0 }}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                await api.updateConversation(activeConv.id, { removeMemberId: m.id });
+                                onRefreshConversations();
+                              }}
+                            >
+                              <X size={14} />
+                            </button>
+                          )}
+                        </div>
                       ))}
                     </div>
                     <div style={{ height: 1, background: 'var(--border-subtle)', margin: '2px 0' }} />
@@ -1918,7 +1967,7 @@ export const ChatView: React.FC<Props> = ({
                                   <Edit3 size={14} />
                                 </button>
                               )}
-                              <button type="button" className="hover-action-btn" onClick={() => setReplyTo(msg)} title="Reply">
+                              <button type="button" className="hover-action-btn" onClick={() => startReply(msg)} title="Reply">
                                 <Reply size={14} />
                               </button>
                               <button type="button" className="hover-action-btn" onClick={() => setForwardingMsg(msg)} title="Forward">
@@ -1965,7 +2014,7 @@ export const ChatView: React.FC<Props> = ({
                                     type="button"
                                     className="menu-item"
                                     onClick={() => {
-                                      setReplyTo(msg);
+                                      startReply(msg);
                                       setOpenMenuMsgId(null);
                                     }}
                                   >
@@ -2322,11 +2371,16 @@ export const ChatView: React.FC<Props> = ({
                     );
                   })}
 
-                  {typingUsers.length > 0 && (
-                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                      Someone is typing...
-                    </div>
-                  )}
+                  {typingUsers.length > 0 && (() => {
+                    const names = typingUsers.map((uid) => usersById.get(uid)?.name || 'Someone');
+                    return (
+                      <div style={{ fontSize: 12.5, color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        {names.length === 1
+                          ? `${names[0]} is typing...`
+                          : `${names.join(', ')} are typing...`}
+                      </div>
+                    );
+                  })()}
                   <div ref={bottomRef} />
                 </div>
 
@@ -3769,7 +3823,7 @@ export const ChatView: React.FC<Props> = ({
             type="button"
             className="menu-item"
             onClick={() => {
-              setReplyTo(contextMenu.msg);
+              startReply(contextMenu.msg);
               setContextMenu(null);
             }}
           >

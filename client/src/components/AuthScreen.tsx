@@ -119,7 +119,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
       {/* Left Brand Hero */}
       <div
         style={{
-          background: 'linear-gradient(155deg, #0F172A 0%, #1E1B4B 55%, #083344 100%)',
+          background: '#1E1B4B',
           color: '#FFFFFF',
           padding: '48px 52px',
           display: 'flex',
@@ -439,11 +439,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                   setLoading(true);
                   try {
                     const res = await api.forgotPassword(forgotEmail);
-                    setForgotNotice(
-                      res.demoCode
-                        ? `Your 6-digit verification code is: ${res.demoCode} (valid for 10 minutes)`
-                        : res.message
-                    );
+                    setForgotNotice(res.message);
                     setForgotStep('reset');
                   } catch (err) {
                     setForgotError(err instanceof Error ? err.message : 'Failed to send reset code');

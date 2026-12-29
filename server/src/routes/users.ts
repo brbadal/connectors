@@ -10,7 +10,7 @@ router.get('/search', (req: AuthenticatedRequest, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const rows = db
     .prepare(
-      `SELECT id, name, email, avatar_color, title, department, status, custom_status
+      `SELECT id, name, email, avatar_color, avatar_url, title, department, status, custom_status
        FROM users
        WHERE id != ? AND (LOWER(name) LIKE ? OR LOWER(email) LIKE ? OR LOWER(department) LIKE ?)
        ORDER BY name ASC LIMIT 30`
@@ -21,7 +21,7 @@ router.get('/search', (req: AuthenticatedRequest, res) => {
 
 router.get('/all', (req: AuthenticatedRequest, res) => {
   const rows = db
-    .prepare('SELECT id, name, email, avatar_color, title, department, status, custom_status, public_key FROM users ORDER BY name ASC')
+    .prepare('SELECT id, name, email, avatar_color, avatar_url, title, department, status, custom_status, public_key FROM users ORDER BY name ASC')
     .all();
   res.json({ users: rows });
 });

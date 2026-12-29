@@ -8,7 +8,7 @@ router.use(requireAuth);
 
 function hydrateMessage(row: Record<string, unknown>) {
   const sender = db
-    .prepare('SELECT id, name, avatar_color, title, status FROM users WHERE id = ?')
+    .prepare('SELECT id, name, avatar_color, avatar_url, title, status FROM users WHERE id = ?')
     .get(String(row.sender_id)) as Record<string, unknown> | undefined;
 
   let replyTo = null;
@@ -54,7 +54,7 @@ router.get('/conversations', (req: AuthenticatedRequest, res) => {
   const enriched = convs.map((c) => {
     const members = db
       .prepare(
-        `SELECT u.id, u.name, u.email, u.avatar_color, u.title, u.status, u.custom_status, u.public_key, cm.role
+        `SELECT u.id, u.name, u.email, u.avatar_color, u.avatar_url, u.title, u.status, u.custom_status, u.public_key, cm.role
          FROM conversation_members cm
          JOIN users u ON u.id = cm.user_id
          WHERE cm.conversation_id = ?`
@@ -194,28 +194,105 @@ router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
     );
   }
 
-  if (name !== undefined && name.trim()) {
+  const actor = db.prepare('SELECT name FROM users WHERE id = ?').get(req.userId!) as { name: string } | undefined;
+  const actorName = actor?.name || 'Someone';
+  const convRow = db.prepare('SELECT name, type FROM conversations WHERE id = ?').get(convId) as
+    | { name: string; type: string }
+    | undefined;
+  const systemEvents: Array<{ text: string; notifTitle: string; extraNotifyIds?: string[] }> = [];
+
+  if (name !== undefined && name.trim() && name.trim() !== convRow?.name) {
     db.prepare('UPDATE conversations SET name = ?, updated_at = ? WHERE id = ?').run(name.trim(), now, convId);
+    systemEvents.push({
+      text: `${actorName} renamed the group to "${name.trim()}"`,
+      notifTitle: 'Group renamed',
+    });
   }
   if (Array.isArray(addMemberIds) && addMemberIds.length > 0) {
     const insertMem = db.prepare(
       'INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, unread_count, last_read_at) VALUES (?, ?, ?, 0, ?)'
     );
+    const addedNames: string[] = [];
     for (const uid of addMemberIds) {
-      insertMem.run(convId, uid, 'member', now);
+      const info = insertMem.run(convId, uid, 'member', now);
+      if (info.changes > 0) {
+        const u = db.prepare('SELECT name FROM users WHERE id = ?').get(uid) as { name: string } | undefined;
+        if (u?.name) addedNames.push(u.name);
+      }
+    }
+    if (addedNames.length > 0) {
+      systemEvents.push({
+        text: `${actorName} added ${addedNames.join(', ')} to the group`,
+        notifTitle: 'Added to group',
+        extraNotifyIds: addMemberIds,
+      });
     }
   }
   if (removeMemberId) {
-    db.prepare('DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?').run(convId, removeMemberId);
+    const targetUser = db.prepare('SELECT name FROM users WHERE id = ?').get(removeMemberId) as { name: string } | undefined;
+    const delInfo = db
+      .prepare('DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
+      .run(convId, removeMemberId);
+    if (delInfo.changes > 0) {
+      const label =
+        removeMemberId === req.userId
+          ? `${actorName} left the group`
+          : `${actorName} removed ${targetUser?.name || 'a member'} from the group`;
+      systemEvents.push({
+        text: label,
+        notifTitle: 'Group updated',
+        extraNotifyIds: [removeMemberId],
+      });
+    }
   }
 
   const members = db
     .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ?')
     .all(convId) as Array<{ user_id: string }>;
   const io = req.app.get('io');
+
+  for (const ev of systemEvents) {
+    const sysMsgId = `m-${uuid().slice(0, 8)}`;
+    db.prepare(`
+      INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, read_by, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'system', '[]', ?, ?, ?)
+    `).run(sysMsgId, convId, req.userId!, ev.text, JSON.stringify([req.userId!]), now, now);
+    db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, convId);
+    const sysRaw = db.prepare('SELECT * FROM messages WHERE id = ?').get(sysMsgId) as Record<string, unknown>;
+    const sysHydrated = hydrateMessage(sysRaw);
+
+    const notifyUserIds = Array.from(
+      new Set([...members.map((m) => m.user_id), ...(ev.extraNotifyIds || [])])
+    );
+
+    if (io) {
+      for (const m of members) {
+        io.to(`user:${m.user_id}`).emit('message:new', sysHydrated);
+      }
+      for (const uid of notifyUserIds) {
+        if (uid === req.userId) continue;
+        const notifId = `n-${uuid().slice(0, 8)}`;
+        db.prepare(`
+          INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
+          VALUES (?, ?, 'group', ?, ?, ?, 0, ?, ?)
+        `).run(notifId, uid, ev.notifTitle, ev.text, `/chat/${convId}`, JSON.stringify({ conversationId: convId }), now);
+        io.to(`user:${uid}`).emit('notification:new', {
+          id: notifId,
+          type: 'group',
+          title: ev.notifTitle,
+          body: ev.text,
+          created_at: now,
+        });
+      }
+    }
+  }
+
   if (io) {
-    for (const m of members) {
-      io.to(`user:${m.user_id}`).emit('conversation:created', { conversationId: convId });
+    const allToRefresh = Array.from(
+      new Set([...members.map((m) => m.user_id), ...(removeMemberId ? [removeMemberId] : [])])
+    );
+    for (const uid of allToRefresh) {
+      io.to(`user:${uid}`).emit('conversation:created', { conversationId: convId });
     }
   }
 

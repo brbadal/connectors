@@ -4,6 +4,7 @@ import type { PresenceStatus } from '../types';
 interface Props {
   name: string;
   color?: string;
+  avatarUrl?: string;
   size?: number;
   status?: PresenceStatus;
   showPresence?: boolean;
@@ -12,6 +13,7 @@ interface Props {
 export const Avatar: React.FC<Props> = ({
   name,
   color = '#4F46E5',
+  avatarUrl,
   size = 38,
   status,
   showPresence = false,
@@ -32,9 +34,14 @@ export const Avatar: React.FC<Props> = ({
           height: size,
           backgroundColor: color,
           fontSize: Math.max(11, Math.round(size * 0.37)),
+          overflow: 'hidden',
         }}
       >
-        {initials}
+        {avatarUrl ? (
+          <img src={avatarUrl} alt={name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        ) : (
+          initials
+        )}
       </div>
       {showPresence && status && <span className={`presence-dot presence-dot--${status}`} title={status} />}
     </div>

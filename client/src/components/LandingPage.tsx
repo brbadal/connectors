@@ -91,7 +91,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
         style={{
           position: 'relative',
           overflow: 'hidden',
-          background: 'linear-gradient(155deg, #EEF2FF 0%, #F8FAFC 48%, #ECFEFF 100%)',
+          background: '#F8FAFC',
           borderBottom: '1px solid var(--border-subtle)',
           padding: '72px 24px 80px',
         }}
@@ -107,7 +107,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
             width: 380,
             height: 380,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(79,70,229,0.18) 0%, rgba(6,182,212,0) 70%)',
+            background: 'rgba(79,70,229,0.06)',
             pointerEvents: 'none',
           }}
         />
@@ -121,7 +121,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
             width: 360,
             height: 360,
             borderRadius: '50%',
-            background: 'radial-gradient(circle, rgba(6,182,212,0.16) 0%, rgba(79,70,229,0) 70%)',
+            background: 'rgba(6,182,212,0.06)',
             pointerEvents: 'none',
           }}
         />
@@ -170,9 +170,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
               More ways to{' '}
               <span
                 style={{
-                  background: 'linear-gradient(135deg, #4F46E5 0%, #06B6D4 100%)',
-                  WebkitBackgroundClip: 'text',
-                  WebkitTextFillColor: 'transparent',
+                  color: '#4F46E5',
                 }}
               >
                 connect, meet, and ship
@@ -221,7 +219,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
                 padding: 20,
                 borderRadius: 22,
                 boxShadow: '0 28px 65px rgba(15, 23, 42, 0.18)',
-                background: 'linear-gradient(160deg, #0F172A 0%, #111827 100%)',
+                background: '#0F172A',
                 color: '#FFFFFF',
                 border: '1px solid rgba(255,255,255,0.14)',
               }}
@@ -507,7 +505,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
           className="card"
           style={{
             padding: '36px 32px',
-            background: 'linear-gradient(135deg, #0F172A 0%, #1E1B4B 100%)',
+            background: '#0F172A',
             color: '#FFFFFF',
             display: 'flex',
             alignItems: 'center',

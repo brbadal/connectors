@@ -46,6 +46,8 @@ function fixGrammarAndSpelling(input: string): string {
   const contractions: Array<[RegExp, string]> = [
     [/\bi\b/g, 'I'],
     [/\bim\b/gi, "I'm"],
+    [/\bive\b/gi, "I've"],
+    [/\bill\b/gi, "I'll"],
     [/\bdont\b/gi, "don't"],
     [/\bcant\b/gi, "can't"],
     [/\bwont\b/gi, "won't"],
@@ -53,19 +55,34 @@ function fixGrammarAndSpelling(input: string): string {
     [/\bdoesnt\b/gi, "doesn't"],
     [/\bisnt\b/gi, "isn't"],
     [/\barent\b/gi, "aren't"],
-    [/\bive\b/gi, "I've"],
+    [/\bwasnt\b/gi, "wasn't"],
+    [/\bwerent\b/gi, "weren't"],
+    [/\bhavent\b/gi, "haven't"],
+    [/\bhasnt\b/gi, "hasn't"],
+    [/\bshouldnt\b/gi, "shouldn't"],
+    [/\bcouldnt\b/gi, "couldn't"],
+    [/\bwouldnt\b/gi, "wouldn't"],
     [/\byoure\b/gi, "you're"],
     [/\btheyre\b/gi, "they're"],
+    [/\bsended\b/gi, 'sent'],
+    [/\bgoed\b/gi, 'went'],
+    [/\bteh\b/gi, 'the'],
+    [/\brecieve\b/gi, 'receive'],
+    [/\brecieved\b/gi, 'received'],
+    [/\bseperate\b/gi, 'separate'],
+    [/\bdefinately\b/gi, 'definitely'],
+    [/\btommorow\b/gi, 'tomorrow'],
+    [/\badress\b/gi, 'address'],
+    [/\boccured\b/gi, 'occurred'],
+    [/\buntill\b/gi, 'until'],
+    [/\bwich\b/gi, 'which'],
+    [/\bbecuase\b/gi, 'because'],
     [/\bthx\b/gi, 'thanks'],
     [/\bpls\b/gi, 'please'],
     [/\bplz\b/gi, 'please'],
     [/\bu\b/gi, 'you'],
     [/\bur\b/gi, 'your'],
     [/\bmsg\b/gi, 'message'],
-    [/\bteh\b/gi, 'the'],
-    [/\brecieve\b/gi, 'receive'],
-    [/\bseperate\b/gi, 'separate'],
-    [/\bdefinately\b/gi, 'definitely'],
   ];
 
   let out = input.trim().replace(/\s+/g, ' ');
@@ -214,26 +231,44 @@ router.post('/suggest', (req: AuthenticatedRequest, res) => {
 });
 
 router.post('/summarize', (req: AuthenticatedRequest, res) => {
-  const { conversationId, channelId } = req.body as { conversationId?: string; channelId?: string };
-  const rows = (
-    conversationId
-      ? db
-          .prepare(
-            `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-             WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`
-          )
-          .all(conversationId)
-      : db
-          .prepare(
-            `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-             WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`
-          )
-          .all(channelId || '')
-  ) as Array<{ content: string; sender_name: string }>;
+  const { conversationId, channelId, messages: clientMessages } = req.body as {
+    conversationId?: string;
+    channelId?: string;
+    messages?: Array<{ sender: string; content: string }>;
+  };
 
-  if (rows.length === 0) {
+  let ordered: Array<{ content: string; sender_name: string }> = [];
+
+  if (Array.isArray(clientMessages) && clientMessages.length > 0) {
+    ordered = clientMessages
+      .filter((m) => m.content && !m.content.startsWith('E2EE1:') && !m.content.includes('"alg":"ECDH-AES-GCM"'))
+      .slice(-40)
+      .map((m) => ({ sender_name: m.sender || 'Member', content: m.content }));
+  } else {
+    const rows = (
+      conversationId
+        ? db
+            .prepare(
+              `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
+               WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`
+            )
+            .all(conversationId)
+        : db
+            .prepare(
+              `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
+               WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`
+            )
+            .all(channelId || '')
+    ) as Array<{ content: string; sender_name: string }>;
+
+    ordered = [...rows]
+      .reverse()
+      .filter((r) => r.content && !r.content.startsWith('E2EE1:') && !r.content.includes('"alg":"ECDH-AES-GCM"'));
+  }
+
+  if (ordered.length === 0) {
     res.json({
-      summary: 'No messages to summarize yet.',
+      summary: 'No readable messages to summarize yet.',
       actionItems: [],
       participants: [],
       messageCount: 0,
@@ -241,7 +276,6 @@ router.post('/summarize', (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const ordered = [...rows].reverse();
   const participants = Array.from(new Set(ordered.map((r) => r.sender_name)));
   const texts = ordered.map((r) => r.content).filter(Boolean);
   const actionItems = extractActionItems(texts);

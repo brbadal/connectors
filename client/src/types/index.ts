@@ -33,6 +33,7 @@ export interface User {
   name: string;
   email: string;
   avatar_color: string;
+  avatar_url?: string;
   title: string;
   department: string;
   status: PresenceStatus;

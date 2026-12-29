@@ -60,6 +60,7 @@ export const api = {
     request<{ user: any }>('/auth/profile', { method: 'PATCH', body: JSON.stringify(data) }),
   updatePassword: (currentPassword: string, newPassword: string) =>
     request('/auth/password', { method: 'PATCH', body: JSON.stringify({ currentPassword, newPassword }) }),
+  deleteAccount: () => request<{ ok: boolean }>('/auth/account', { method: 'DELETE' }),
   forgotPassword: (email: string) =>
     request<{ ok: boolean; demoCode?: string; message: string }>('/auth/forgot-password', {
       method: 'POST',
@@ -182,8 +183,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ conversationId, channelId, lastMessage, draft }),
     }),
-  aiSummarize: (conversationId?: string, channelId?: string) =>
+  aiSummarize: (conversationId?: string, channelId?: string, messages?: Array<{ sender: string; content: string }>) =>
     request<{ summary: string; actionItems: string[]; participants: string[]; messageCount: number }>('/ai/summarize', {
+      method: 'POST',
+      body: JSON.stringify({ conversationId, channelId, messages }),
+    }),
       method: 'POST',
       body: JSON.stringify({ conversationId, channelId }),
     }),

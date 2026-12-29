@@ -367,7 +367,17 @@ export const App: React.FC = () => {
 
       {section === 'files' && <FilesView currentUser={user} />}
 
-      {section === 'settings' && <SettingsView user={user} onUserUpdated={setUser} />}
+      {section === 'settings' && (
+        <SettingsView
+          user={user}
+          onUserUpdated={setUser}
+          onAccountDeleted={() => {
+            setToken(null);
+            disconnectSocket();
+            setUser(null);
+          }}
+        />
+      )}
 
       {showGlobalSearch && (
         <GlobalSearchModal

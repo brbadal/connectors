@@ -245,4 +245,9 @@ export function initSchema(): void {
   } catch {
     // column already exists
   }
+  try {
+    db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
+  } catch {
+    // column already exists
+  }
 }

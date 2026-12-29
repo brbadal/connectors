@@ -5,10 +5,11 @@ import { requireAuth, type AuthenticatedRequest } from '../utils/auth.js';
 const router = Router();
 router.use(requireAuth);
 
-router.get('/', (req: AuthenticatedRequest, res) => {
-  const rows = db
-    .prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 60')
-    .all(req.userId!) as Array<Record<string, unknown>>;
+router.get('/', async (req: AuthenticatedRequest, res) => {
+  const rows = await db.all<Record<string, unknown>>(
+    'SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 60',
+    req.userId!
+  );
 
   res.json({
     notifications: rows.map((n) => ({
@@ -19,13 +20,13 @@ router.get('/', (req: AuthenticatedRequest, res) => {
   });
 });
 
-router.post('/:id/read', (req: AuthenticatedRequest, res) => {
-  db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(String(req.params.id), req.userId!);
+router.post('/:id/read', async (req: AuthenticatedRequest, res) => {
+  await db.run('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', String(req.params.id), req.userId!);
   res.json({ ok: true });
 });
 
-router.post('/read-all', (req: AuthenticatedRequest, res) => {
-  db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(req.userId!);
+router.post('/read-all', async (req: AuthenticatedRequest, res) => {
+  await db.run('UPDATE notifications SET is_read = 1 WHERE user_id = ?', req.userId!);
   res.json({ ok: true });
 });
 

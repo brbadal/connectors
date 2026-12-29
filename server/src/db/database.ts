@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { Pool } from 'pg';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,18 +20,88 @@ export const dbPath = process.env.CONNECTORS_DB_PATH
   : path.join(dataDir, 'connectors.db');
 export const uploadRoot = uploadsDir;
 
-export const db = new DatabaseSync(dbPath);
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
+const databaseUrl = process.env.DATABASE_URL?.trim();
+export const isPostgres = Boolean(databaseUrl);
 
-export function initSchema(): void {
-  db.exec(`
+const pgPool = databaseUrl
+  ? new Pool({
+      connectionString: databaseUrl,
+      ssl: databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1') ? false : { rejectUnauthorized: false },
+    })
+  : null;
+
+const sqliteDb = !pgPool ? new DatabaseSync(dbPath) : null;
+if (sqliteDb) {
+  sqliteDb.exec('PRAGMA journal_mode = WAL;');
+  sqliteDb.exec('PRAGMA foreign_keys = ON;');
+}
+
+function toPgSql(sql: string): string {
+  let out = '';
+  let idx = 1;
+  let inSingleQuote = false;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'" && sql[i - 1] !== '\\') {
+      inSingleQuote = !inSingleQuote;
+      out += ch;
+    } else if (ch === '?' && !inSingleQuote) {
+      out += `$${idx++}`;
+    } else {
+      out += ch;
+    }
+  }
+  if (/^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+/i.test(out)) {
+    out = out.replace(/^\s*INSERT\s+OR\s+IGNORE\s+INTO\s+/i, 'INSERT INTO ');
+    out = `${out.replace(/;\s*$/, '')} ON CONFLICT DO NOTHING`;
+  }
+  return out;
+}
+
+export const db = {
+  async get<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T | undefined> {
+    if (pgPool) {
+      const res = await pgPool.query(toPgSql(sql), params);
+      return (res.rows[0] as T | undefined) ?? undefined;
+    }
+    return sqliteDb!.prepare(sql).get(...(params as any[])) as T | undefined;
+  },
+
+  async all<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T[]> {
+    if (pgPool) {
+      const res = await pgPool.query(toPgSql(sql), params);
+      return res.rows as T[];
+    }
+    return sqliteDb!.prepare(sql).all(...(params as any[])) as T[];
+  },
+
+  async run(sql: string, ...params: unknown[]): Promise<{ changes: number }> {
+    if (pgPool) {
+      const res = await pgPool.query(toPgSql(sql), params);
+      return { changes: res.rowCount ?? 0 };
+    }
+    const info = sqliteDb!.prepare(sql).run(...(params as any[]));
+    return { changes: Number(info.changes ?? 0) };
+  },
+
+  async exec(sql: string): Promise<void> {
+    if (pgPool) {
+      await pgPool.query(sql);
+      return;
+    }
+    sqliteDb!.exec(sql);
+  },
+};
+
+export async function initSchema(): Promise<void> {
+  await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       email TEXT UNIQUE NOT NULL,
       password_hash TEXT NOT NULL,
       avatar_color TEXT NOT NULL DEFAULT '#4F46E5',
+      avatar_url TEXT NOT NULL DEFAULT '',
       title TEXT NOT NULL DEFAULT 'Team Member',
       department TEXT NOT NULL DEFAULT 'General',
       status TEXT NOT NULL DEFAULT 'online',
@@ -38,6 +109,8 @@ export function initSchema(): void {
       theme TEXT NOT NULL DEFAULT 'light',
       notification_prefs TEXT NOT NULL DEFAULT '{"messages":true,"calls":true,"meetings":true,"mentions":true,"files":true,"sound":true,"dnd":false}',
       privacy_prefs TEXT NOT NULL DEFAULT '{"showReadReceipts":true,"showTyping":true,"showLastSeen":true,"allowCallsFrom":"everyone"}',
+      public_key TEXT NOT NULL DEFAULT '',
+      auth_provider TEXT NOT NULL DEFAULT 'email',
       created_at TEXT NOT NULL
     );
 
@@ -92,6 +165,9 @@ export function initSchema(): void {
       unread_count INTEGER NOT NULL DEFAULT 0,
       last_read_at TEXT,
       muted INTEGER NOT NULL DEFAULT 0,
+      is_favorite INTEGER NOT NULL DEFAULT 0,
+      is_hidden INTEGER NOT NULL DEFAULT 0,
+      request_status TEXT NOT NULL DEFAULT 'accepted',
       PRIMARY KEY (conversation_id, user_id),
       FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -220,34 +296,19 @@ export function initSchema(): void {
     );
   `);
 
-  try {
-    db.exec("ALTER TABLE users ADD COLUMN public_key TEXT NOT NULL DEFAULT ''");
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE conversation_members ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec('ALTER TABLE conversation_members ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0');
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'email'");
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec("ALTER TABLE conversation_members ADD COLUMN request_status TEXT NOT NULL DEFAULT 'accepted'");
-  } catch {
-    // column already exists
-  }
-  try {
-    db.exec("ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''");
-  } catch {
-    // column already exists
+  const alterCols = [
+    "ALTER TABLE users ADD COLUMN public_key TEXT NOT NULL DEFAULT ''",
+    'ALTER TABLE conversation_members ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE conversation_members ADD COLUMN is_hidden INTEGER NOT NULL DEFAULT 0',
+    "ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'email'",
+    "ALTER TABLE conversation_members ADD COLUMN request_status TEXT NOT NULL DEFAULT 'accepted'",
+    "ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''",
+  ];
+  for (const stmt of alterCols) {
+    try {
+      await db.exec(stmt);
+    } catch {
+      // column already exists
+    }
   }
 }

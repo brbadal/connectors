@@ -180,7 +180,7 @@ router.post('/translate', (req: AuthenticatedRequest, res) => {
   res.json({ translated: translatedWords, targetLanguage: lang });
 });
 
-router.post('/suggest', (req: AuthenticatedRequest, res) => {
+router.post('/suggest', async (req: AuthenticatedRequest, res) => {
   const { conversationId, channelId, lastMessage, draft } = req.body as {
     conversationId?: string;
     channelId?: string;
@@ -189,14 +189,16 @@ router.post('/suggest', (req: AuthenticatedRequest, res) => {
   };
   let lastMsg = (lastMessage || '').trim();
   if (!lastMsg && conversationId) {
-    const row = db
-      .prepare('SELECT content FROM messages WHERE conversation_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 1')
-      .get(conversationId) as { content: string } | undefined;
+    const row = await db.get<{ content: string }>(
+      'SELECT content FROM messages WHERE conversation_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 1',
+      conversationId
+    );
     lastMsg = row?.content || '';
   } else if (!lastMsg && channelId) {
-    const row = db
-      .prepare('SELECT content FROM messages WHERE channel_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 1')
-      .get(channelId) as { content: string } | undefined;
+    const row = await db.get<{ content: string }>(
+      'SELECT content FROM messages WHERE channel_id = ? AND is_deleted = 0 ORDER BY created_at DESC LIMIT 1',
+      channelId
+    );
     lastMsg = row?.content || '';
   }
 
@@ -230,7 +232,7 @@ router.post('/suggest', (req: AuthenticatedRequest, res) => {
   res.json({ suggestions });
 });
 
-router.post('/summarize', (req: AuthenticatedRequest, res) => {
+router.post('/summarize', async (req: AuthenticatedRequest, res) => {
   const { conversationId, channelId, messages: clientMessages } = req.body as {
     conversationId?: string;
     channelId?: string;
@@ -245,21 +247,17 @@ router.post('/summarize', (req: AuthenticatedRequest, res) => {
       .slice(-40)
       .map((m) => ({ sender_name: m.sender || 'Member', content: m.content }));
   } else {
-    const rows = (
-      conversationId
-        ? db
-            .prepare(
-              `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-               WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`
-            )
-            .all(conversationId)
-        : db
-            .prepare(
-              `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-               WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`
-            )
-            .all(channelId || '')
-    ) as Array<{ content: string; sender_name: string }>;
+    const rows = conversationId
+      ? await db.all<{ content: string; sender_name: string }>(
+          `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
+           WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`,
+          conversationId
+        )
+      : await db.all<{ content: string; sender_name: string }>(
+          `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
+           WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`,
+          channelId || ''
+        );
 
     ordered = [...rows]
       .reverse()
@@ -319,22 +317,20 @@ router.post('/meeting-notes', (req: AuthenticatedRequest, res) => {
   res.json({ notes, actionItems: actions });
 });
 
-router.get('/search', (req: AuthenticatedRequest, res) => {
+router.get('/search', async (req: AuthenticatedRequest, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   if (!q) {
     res.json({ results: [] });
     return;
   }
   const tokens = q.split(/\s+/).filter((t) => t.length > 1);
-  const rows = db
-    .prepare(
-      `SELECT m.id, m.content, m.conversation_id, m.channel_id, m.created_at, u.name as sender_name, u.avatar_color
-       FROM messages m
-       JOIN users u ON u.id = m.sender_id
-       WHERE m.is_deleted = 0
-       ORDER BY m.created_at DESC LIMIT 200`
-    )
-    .all() as Array<Record<string, unknown>>;
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT m.id, m.content, m.conversation_id, m.channel_id, m.created_at, u.name as sender_name, u.avatar_color
+     FROM messages m
+     JOIN users u ON u.id = m.sender_id
+     WHERE m.is_deleted = 0
+     ORDER BY m.created_at DESC LIMIT 200`
+  );
 
   const scored = rows
     .map((r) => {

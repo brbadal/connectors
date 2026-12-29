@@ -6,9 +6,9 @@ import { requireAuth, type AuthenticatedRequest } from '../utils/auth.js';
 const router = Router();
 router.use(requireAuth);
 
-router.get('/', (req: AuthenticatedRequest, res) => {
-  const rows = db.prepare('SELECT * FROM calls ORDER BY started_at DESC LIMIT 50').all() as Array<Record<string, unknown>>;
-  const users = db.prepare('SELECT id, name, avatar_color, title, status FROM users').all() as Array<Record<string, unknown>>;
+router.get('/', async (req: AuthenticatedRequest, res) => {
+  const rows = await db.all<Record<string, unknown>>('SELECT * FROM calls ORDER BY started_at DESC LIMIT 50');
+  const users = await db.all<Record<string, unknown>>('SELECT id, name, avatar_color, title, status FROM users');
   const userMap = new Map(users.map((u) => [String(u.id), u]));
 
   const filtered = rows
@@ -28,7 +28,7 @@ router.get('/', (req: AuthenticatedRequest, res) => {
   res.json({ calls: filtered });
 });
 
-router.post('/', (req: AuthenticatedRequest, res) => {
+router.post('/', async (req: AuthenticatedRequest, res) => {
   const { participants, type, isGroup, status, durationSeconds } = req.body as {
     participants?: string[];
     type?: 'audio' | 'video';
@@ -41,10 +41,9 @@ router.post('/', (req: AuthenticatedRequest, res) => {
   const now = new Date().toISOString();
   const partList = Array.from(new Set([req.userId!, ...(participants || [])]));
 
-  db.prepare(`
-    INSERT INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  await db.run(
+    `INSERT INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     req.userId!,
     JSON.stringify(partList),

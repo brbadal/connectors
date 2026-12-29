@@ -12,26 +12,33 @@ const activeCalls = new Map<
   { id: string; callerId: string; participants: string[]; type: 'audio' | 'video'; startedAt: number; answered: boolean }
 >();
 
-function postCallSystemMessage(io: Server, userA: string, userB: string, text: string) {
-  const conv = db
-    .prepare(
-      `SELECT c.id FROM conversations c
-       JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.user_id = ?
-       JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = ?
-       WHERE c.type = 'dm'`
-    )
-    .get(userA, userB) as { id: string } | undefined;
+async function postCallSystemMessage(io: Server, userA: string, userB: string, text: string) {
+  const conv = await db.get<{ id: string }>(
+    `SELECT c.id FROM conversations c
+     JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.user_id = ?
+     JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = ?
+     WHERE c.type = 'dm'`,
+    userA,
+    userB
+  );
   if (!conv) return;
 
   const msgId = `m-${uuid().slice(0, 8)}`;
   const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, read_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, 'system', '[]', ?, ?, ?)
-  `).run(msgId, conv.id, userA, text, JSON.stringify([userA]), now, now);
-  db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, conv.id);
+  await db.run(
+    `INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, read_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'system', '[]', ?, ?, ?)`,
+    msgId,
+    conv.id,
+    userA,
+    text,
+    JSON.stringify([userA]),
+    now,
+    now
+  );
+  await db.run('UPDATE conversations SET updated_at = ? WHERE id = ?', now, conv.id);
 
-  const sender = db.prepare('SELECT id, name, avatar_color, title, status FROM users WHERE id = ?').get(userA);
+  const sender = await db.get('SELECT id, name, avatar_color, avatar_url, title, status FROM users WHERE id = ?', userA);
   const hydrated = {
     id: msgId,
     conversation_id: conv.id,
@@ -62,32 +69,33 @@ export function setupSocket(io: Server): void {
     next();
   });
 
-  io.on('connection', (socket: AuthedSocket) => {
+  io.on('connection', async (socket: AuthedSocket) => {
     const userId = socket.userId!;
     socket.join(`user:${userId}`);
 
     // Mark online & broadcast
-    db.prepare("UPDATE users SET status = CASE WHEN status = 'offline' THEN 'online' ELSE status END WHERE id = ?").run(userId);
-    const userRow = db.prepare('SELECT id, status, custom_status FROM users WHERE id = ?').get(userId) as
-      | { id: string; status: string; custom_status: string }
-      | undefined;
+    await db.run("UPDATE users SET status = CASE WHEN status = 'offline' THEN 'online' ELSE status END WHERE id = ?", userId);
+    const userRow = await db.get<{ id: string; status: string; custom_status: string }>(
+      'SELECT id, status, custom_status FROM users WHERE id = ?',
+      userId
+    );
     if (userRow) {
       io.emit('user:presence', { userId, status: userRow.status, custom_status: userRow.custom_status });
     }
 
     // Join user's conversations and channels
-    const convs = db
-      .prepare('SELECT conversation_id FROM conversation_members WHERE user_id = ?')
-      .all(userId) as Array<{ conversation_id: string }>;
+    const convs = await db.all<{ conversation_id: string }>(
+      'SELECT conversation_id FROM conversation_members WHERE user_id = ?',
+      userId
+    );
     for (const c of convs) socket.join(`conv:${c.conversation_id}`);
 
-    const channels = db
-      .prepare(
-        `SELECT ch.id FROM channels ch
-         JOIN team_members tm ON tm.team_id = ch.team_id
-         WHERE tm.user_id = ?`
-      )
-      .all(userId) as Array<{ id: string }>;
+    const channels = await db.all<{ id: string }>(
+      `SELECT ch.id FROM channels ch
+       JOIN team_members tm ON tm.team_id = ch.team_id
+       WHERE tm.user_id = ?`,
+      userId
+    );
     for (const ch of channels) socket.join(`chan:${ch.id}`);
 
     socket.on('conversation:join', (conversationId: string) => {
@@ -122,9 +130,9 @@ export function setupSocket(io: Server): void {
     // =====================
     socket.on(
       'call:initiate',
-      ({ targetUserIds, type, isGroup, roomId }: { targetUserIds: string[]; type: 'audio' | 'video'; isGroup?: boolean; roomId?: string }) => {
+      async ({ targetUserIds, type, isGroup, roomId }: { targetUserIds: string[]; type: 'audio' | 'video'; isGroup?: boolean; roomId?: string }) => {
         const callId = roomId || `call-${uuid().slice(0, 8)}`;
-        const caller = db.prepare('SELECT id, name, avatar_color, title FROM users WHERE id = ?').get(userId);
+        const caller = await db.get('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId);
         activeCalls.set(callId, {
           id: callId,
           callerId: userId,
@@ -154,32 +162,56 @@ export function setupSocket(io: Server): void {
       socket.to(`call:${callId}`).emit('call:accepted', { callId, userId });
     });
 
-    socket.on('call:reject', ({ callId, callerId }: { callId: string; callerId?: string }) => {
+    socket.on('call:reject', async ({ callId, callerId }: { callId: string; callerId?: string }) => {
       const info = activeCalls.get(callId);
-      const rejector = db.prepare('SELECT name FROM users WHERE id = ?').get(userId) as { name: string } | undefined;
+      const rejector = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
       const now = new Date().toISOString();
 
       if (info) {
-        db.prepare(`
-          INSERT OR REPLACE INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
-          VALUES (?, ?, ?, ?, ?, 'declined', ?, ?, 0)
-        `).run(callId, info.callerId, JSON.stringify(info.participants), info.type, info.participants.length > 2 ? 1 : 0, new Date(info.startedAt).toISOString(), now);
+        await db.run(
+          `INSERT INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
+           VALUES (?, ?, ?, ?, ?, 'declined', ?, ?, 0)
+           ON CONFLICT (id) DO UPDATE SET status = 'declined', ended_at = EXCLUDED.ended_at`,
+          callId,
+          info.callerId,
+          JSON.stringify(info.participants),
+          info.type,
+          info.participants.length > 2 ? 1 : 0,
+          new Date(info.startedAt).toISOString(),
+          now
+        );
 
         for (const pid of info.participants) {
           io.to(`user:${pid}`).emit('call:rejected', { callId, userId, rejectorName: rejector?.name || 'User' });
         }
 
         if (info.participants.length === 2) {
-          postCallSystemMessage(io, info.callerId, userId, `${info.type === 'video' ? 'Video' : 'Audio'} call declined by ${rejector?.name || 'colleague'}`);
+          await postCallSystemMessage(
+            io,
+            info.callerId,
+            userId,
+            `${info.type === 'video' ? 'Video' : 'Audio'} call declined by ${rejector?.name || 'colleague'}`
+          );
         }
 
         const notifId = `n-${uuid().slice(0, 8)}`;
         const body = `${rejector?.name || 'Colleague'} declined your ${info.type} call`;
-        db.prepare(`
-          INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
-          VALUES (?, ?, 'missed_call', 'Call declined', ?, '/calls', 0, ?, ?)
-        `).run(notifId, info.callerId, body, JSON.stringify({ fromUserId: userId }), now);
-        io.to(`user:${info.callerId}`).emit('notification:new', { id: notifId, type: 'missed_call', title: 'Call declined', body, created_at: now });
+        await db.run(
+          `INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
+           VALUES (?, ?, 'missed_call', 'Call declined', ?, '/calls', 0, ?, ?)`,
+          notifId,
+          info.callerId,
+          body,
+          JSON.stringify({ fromUserId: userId }),
+          now
+        );
+        io.to(`user:${info.callerId}`).emit('notification:new', {
+          id: notifId,
+          type: 'missed_call',
+          title: 'Call declined',
+          body,
+          created_at: now,
+        });
 
         activeCalls.delete(callId);
       } else if (callerId) {
@@ -187,18 +219,18 @@ export function setupSocket(io: Server): void {
       }
     });
 
-    socket.on('call:end', ({ callId }: { callId: string }) => {
+    socket.on('call:end', async ({ callId }: { callId: string }) => {
       const info = activeCalls.get(callId);
-      const ender = db.prepare('SELECT name FROM users WHERE id = ?').get(userId) as { name: string } | undefined;
+      const ender = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
       if (info) {
         const duration = info.answered ? Math.max(1, Math.round((Date.now() - info.startedAt) / 1000)) : 0;
         const status = info.answered ? 'ended' : 'missed';
         const now = new Date().toISOString();
 
-        db.prepare(`
-          INSERT OR REPLACE INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `).run(
+        await db.run(
+          `INSERT INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, ended_at = EXCLUDED.ended_at, duration_seconds = EXCLUDED.duration_seconds`,
           callId,
           info.callerId,
           JSON.stringify(info.participants),
@@ -211,25 +243,43 @@ export function setupSocket(io: Server): void {
         );
 
         for (const pid of info.participants) {
-          io.to(`user:${pid}`).emit('call:ended', { callId, endedBy: userId, endedByName: ender?.name || 'User', status, duration });
+          io.to(`user:${pid}`).emit('call:ended', {
+            callId,
+            endedBy: userId,
+            endedByName: ender?.name || 'User',
+            status,
+            duration,
+          });
         }
 
         if (info.participants.length === 2) {
           const otherId = info.participants.find((id) => id !== info.callerId) || userId;
-          const label = status === 'missed'
-            ? `Missed ${info.type} call`
-            : `${info.type === 'video' ? 'Video' : 'Audio'} call ended • ${Math.floor(duration / 60)}m ${duration % 60}s`;
-          postCallSystemMessage(io, info.callerId, otherId, label);
+          const label =
+            status === 'missed'
+              ? `Missed ${info.type} call`
+              : `${info.type === 'video' ? 'Video' : 'Audio'} call ended • ${Math.floor(duration / 60)}m ${duration % 60}s`;
+          await postCallSystemMessage(io, info.callerId, otherId, label);
 
           if (status === 'missed') {
-            const caller = db.prepare('SELECT name FROM users WHERE id = ?').get(info.callerId) as { name: string } | undefined;
+            const caller = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', info.callerId);
             const notifId = `n-${uuid().slice(0, 8)}`;
             const body = `${caller?.name || 'Colleague'} tried to call you (${info.type})`;
-            db.prepare(`
-              INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
-              VALUES (?, ?, 'missed_call', 'Missed call', ?, '/calls', 0, ?, ?)
-            `).run(notifId, otherId, body, JSON.stringify({ fromUserId: info.callerId }), now);
-            io.to(`user:${otherId}`).emit('notification:new', { id: notifId, type: 'missed_call', title: 'Missed call', body, created_at: now });
+            await db.run(
+              `INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
+               VALUES (?, ?, 'missed_call', 'Missed call', ?, '/calls', 0, ?, ?)`,
+              notifId,
+              otherId,
+              body,
+              JSON.stringify({ fromUserId: info.callerId }),
+              now
+            );
+            io.to(`user:${otherId}`).emit('notification:new', {
+              id: notifId,
+              type: 'missed_call',
+              title: 'Missed call',
+              body,
+              created_at: now,
+            });
           }
         }
         activeCalls.delete(callId);
@@ -267,8 +317,8 @@ export function setupSocket(io: Server): void {
       socket.to(`call:${callId}`).emit('call:media-state', { callId, userId, audioMuted, videoOff, screenSharing });
     });
 
-    socket.on('call:recording-state', ({ callId, meetingCode, isRecording }: { callId: string; meetingCode?: string; isRecording: boolean }) => {
-      const u = db.prepare('SELECT name FROM users WHERE id = ?').get(userId) as { name: string } | undefined;
+    socket.on('call:recording-state', async ({ callId, meetingCode, isRecording }: { callId: string; meetingCode?: string; isRecording: boolean }) => {
+      const u = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
       const payload = { callId, userId, userName: u?.name || 'Participant', isRecording };
       socket.to(`call:${callId}`).emit('call:recording-state', payload);
       if (meetingCode) {
@@ -279,9 +329,9 @@ export function setupSocket(io: Server): void {
     // =====================
     // Group Video Meeting Room Signaling
     // =====================
-    socket.on('meeting:join', ({ meetingCode }: { meetingCode: string }) => {
+    socket.on('meeting:join', async ({ meetingCode }: { meetingCode: string }) => {
       socket.join(`meeting:${meetingCode}`);
-      const user = db.prepare('SELECT id, name, avatar_color, title FROM users WHERE id = ?').get(userId);
+      const user = await db.get('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId);
       socket.to(`meeting:${meetingCode}`).emit('meeting:user-joined', { meetingCode, user });
     });
 
@@ -290,8 +340,11 @@ export function setupSocket(io: Server): void {
       socket.to(`meeting:${meetingCode}`).emit('meeting:user-left', { meetingCode, userId });
     });
 
-    socket.on('meeting:chat', ({ meetingCode, text, fileUrl, fileName }: { meetingCode: string; text: string; fileUrl?: string; fileName?: string }) => {
-      const user = db.prepare('SELECT id, name, avatar_color FROM users WHERE id = ?').get(userId) as { id: string; name: string; avatar_color: string };
+    socket.on('meeting:chat', async ({ meetingCode, text, fileUrl, fileName }: { meetingCode: string; text: string; fileUrl?: string; fileName?: string }) => {
+      const user = await db.get<{ id: string; name: string; avatar_color: string }>(
+        'SELECT id, name, avatar_color FROM users WHERE id = ?',
+        userId
+      );
       io.to(`meeting:${meetingCode}`).emit('meeting:chat', {
         id: uuid().slice(0, 8),
         sender: user,
@@ -302,8 +355,8 @@ export function setupSocket(io: Server): void {
       });
     });
 
-    socket.on('meeting:reaction', ({ meetingCode, emoji }: { meetingCode: string; emoji: string }) => {
-      const user = db.prepare('SELECT name FROM users WHERE id = ?').get(userId) as { name: string };
+    socket.on('meeting:reaction', async ({ meetingCode, emoji }: { meetingCode: string; emoji: string }) => {
+      const user = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
       io.to(`meeting:${meetingCode}`).emit('meeting:reaction', { userId, name: user?.name || 'User', emoji });
     });
 
@@ -311,11 +364,11 @@ export function setupSocket(io: Server): void {
       io.to(`user:${targetUserId}`).emit('meeting:force-mute', { meetingCode, byUserId: userId });
     });
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', async () => {
       // Only mark offline if no other sockets for this user remain
       const room = io.sockets.adapter.rooms.get(`user:${userId}`);
       if (!room || room.size === 0) {
-        db.prepare("UPDATE users SET status = 'offline' WHERE id = ?").run(userId);
+        await db.run("UPDATE users SET status = 'offline' WHERE id = ?", userId);
         io.emit('user:presence', { userId, status: 'offline' });
       }
     });

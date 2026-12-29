@@ -58,7 +58,7 @@ export interface AuthenticatedRequest extends Request {
   sessionId?: string;
 }
 
-export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
   const queryToken = typeof req.query.token === 'string' ? req.query.token : undefined;
   const rawToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : queryToken;
@@ -74,9 +74,11 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
     return;
   }
 
-  const session = db
-    .prepare('SELECT id FROM sessions WHERE id = ? AND user_id = ?')
-    .get(payload.sessionId, payload.userId) as { id: string } | undefined;
+  const session = await db.get<{ id: string }>(
+    'SELECT id FROM sessions WHERE id = ? AND user_id = ?',
+    payload.sessionId,
+    payload.userId
+  );
 
   if (!session) {
     res.status(401).json({ error: 'Session revoked or expired' });

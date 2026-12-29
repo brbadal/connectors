@@ -6,9 +6,9 @@ import { requireAuth, type AuthenticatedRequest } from '../utils/auth.js';
 const router = Router();
 router.use(requireAuth);
 
-router.get('/', (_req: AuthenticatedRequest, res) => {
-  const rows = db.prepare('SELECT * FROM meetings ORDER BY start_time ASC').all() as Array<Record<string, unknown>>;
-  const users = db.prepare('SELECT id, name, email, avatar_color, title FROM users').all() as Array<Record<string, unknown>>;
+router.get('/', async (_req: AuthenticatedRequest, res) => {
+  const rows = await db.all<Record<string, unknown>>('SELECT * FROM meetings ORDER BY start_time ASC');
+  const users = await db.all<Record<string, unknown>>('SELECT id, name, email, avatar_color, title FROM users');
   const userMap = new Map(users.map((u) => [String(u.id), u]));
 
   const meetings = rows.map((m) => {
@@ -23,7 +23,7 @@ router.get('/', (_req: AuthenticatedRequest, res) => {
   res.json({ meetings });
 });
 
-router.post('/', (req: AuthenticatedRequest, res) => {
+router.post('/', async (req: AuthenticatedRequest, res) => {
   const { title, description, startTime, endTime, recurrence, participantIds, instant } = req.body as {
     title?: string;
     description?: string;
@@ -48,10 +48,9 @@ router.post('/', (req: AuthenticatedRequest, res) => {
     rsvp: uid === req.userId ? 'accepted' : 'pending',
   }));
 
-  db.prepare(`
-    INSERT INTO meetings (id, title, description, host_id, meeting_code, start_time, end_time, recurrence, status, participants, notes, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)
-  `).run(
+  await db.run(
+    `INSERT INTO meetings (id, title, description, host_id, meeting_code, start_time, end_time, recurrence, status, participants, notes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
     id,
     title?.trim() || (instant ? 'Instant Connectors Meeting' : 'Team Meeting'),
     description?.trim() || '',
@@ -66,16 +65,21 @@ router.post('/', (req: AuthenticatedRequest, res) => {
   );
 
   // Notify invited participants
-  const host = db.prepare('SELECT name FROM users WHERE id = ?').get(req.userId!) as { name: string };
+  const host = (await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', req.userId!))!;
   const io = req.app.get('io');
   for (const uid of uniqueParts) {
     if (uid === req.userId) continue;
     const notifId = `n-${uuid().slice(0, 8)}`;
     const body = `${host.name} invited you to "${title?.trim() || 'Team Meeting'}"`;
-    db.prepare(`
-      INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
-      VALUES (?, ?, 'meeting', 'Meeting invitation', ?, '/meetings', 0, ?, ?)
-    `).run(notifId, uid, body, JSON.stringify({ meetingId: id, meetingCode: code }), now.toISOString());
+    await db.run(
+      `INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
+       VALUES (?, ?, 'meeting', 'Meeting invitation', ?, '/meetings', 0, ?, ?)`,
+      notifId,
+      uid,
+      body,
+      JSON.stringify({ meetingId: id, meetingCode: code }),
+      now.toISOString()
+    );
 
     if (io) {
       io.to(`user:${uid}`).emit('notification:new', {
@@ -91,10 +95,10 @@ router.post('/', (req: AuthenticatedRequest, res) => {
   res.status(201).json({ id, meeting_code: code, status: instant ? 'active' : 'scheduled' });
 });
 
-router.patch('/:id', (req: AuthenticatedRequest, res) => {
+router.patch('/:id', async (req: AuthenticatedRequest, res) => {
   const mtgId = String(req.params.id);
   const { status, notes, rsvp } = req.body as { status?: string; notes?: string; rsvp?: string };
-  const mtg = db.prepare('SELECT * FROM meetings WHERE id = ?').get(mtgId) as Record<string, unknown> | undefined;
+  const mtg = await db.get<Record<string, unknown>>('SELECT * FROM meetings WHERE id = ?', mtgId);
   if (!mtg) {
     res.status(404).json({ error: 'Meeting not found' });
     return;
@@ -107,7 +111,8 @@ router.patch('/:id', (req: AuthenticatedRequest, res) => {
     else participants.push({ userId: req.userId!, rsvp });
   }
 
-  db.prepare('UPDATE meetings SET status = ?, notes = ?, participants = ? WHERE id = ?').run(
+  await db.run(
+    'UPDATE meetings SET status = ?, notes = ?, participants = ? WHERE id = ?',
     status || String(mtg.status),
     notes !== undefined ? notes : String(mtg.notes || ''),
     JSON.stringify(participants),
@@ -117,8 +122,8 @@ router.patch('/:id', (req: AuthenticatedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.delete('/:id', (req: AuthenticatedRequest, res) => {
-  db.prepare('DELETE FROM meetings WHERE id = ? AND host_id = ?').run(String(req.params.id), req.userId!);
+router.delete('/:id', async (req: AuthenticatedRequest, res) => {
+  await db.run('DELETE FROM meetings WHERE id = ? AND host_id = ?', String(req.params.id), req.userId!);
   res.json({ ok: true });
 });
 

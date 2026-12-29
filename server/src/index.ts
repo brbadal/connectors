@@ -2,7 +2,7 @@ import express from 'express';
 import http from 'node:http';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import { initSchema } from './db/database.js';
+import { initSchema, isPostgres } from './db/database.js';
 import { seedDatabase } from './db/seed.js';
 import { setupSocket } from './socket/index.js';
 import authRoutes from './routes/auth.js';
@@ -14,9 +14,6 @@ import callsRoutes from './routes/calls.js';
 import filesRoutes from './routes/files.js';
 import notificationsRoutes from './routes/notifications.js';
 import aiRoutes from './routes/ai.js';
-
-initSchema();
-seedDatabase();
 
 const app = express();
 const server = http.createServer(app);
@@ -48,6 +45,8 @@ app.use('/api/notifications', notificationsRoutes);
 app.use('/api/ai', aiRoutes);
 
 const PORT = Number(process.env.PORT || 4000);
+await initSchema();
+await seedDatabase();
 server.listen(PORT, () => {
-  console.log(`Connectors server running on http://localhost:${PORT}`);
+  console.log(`Connectors server running on http://localhost:${PORT} (${isPostgres ? 'PostgreSQL' : 'SQLite'})`);
 });

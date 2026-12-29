@@ -20,17 +20,16 @@ const upload = multer({ storage, limits: { fileSize: 50 * 1024 * 1024 } });
 
 router.use(requireAuth);
 
-router.get('/', (req: AuthenticatedRequest, res) => {
+router.get('/', async (req: AuthenticatedRequest, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
-  const rows = db
-    .prepare(
-      `SELECT f.*, u.name as uploader_name, u.avatar_color as uploader_color
-       FROM files f
-       JOIN users u ON u.id = f.uploaded_by
-       WHERE LOWER(f.original_name) LIKE ?
-       ORDER BY f.created_at DESC`
-    )
-    .all(`%${q}%`) as Array<Record<string, unknown>>;
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT f.*, u.name as uploader_name, u.avatar_color as uploader_color
+     FROM files f
+     JOIN users u ON u.id = f.uploaded_by
+     WHERE LOWER(f.original_name) LIKE ?
+     ORDER BY f.created_at DESC`,
+    `%${q}%`
+  );
 
   const visible = rows.filter((f) => {
     if (f.uploaded_by === req.userId) return true;
@@ -47,7 +46,7 @@ router.get('/', (req: AuthenticatedRequest, res) => {
   });
 });
 
-router.post('/upload', upload.single('file'), (req: AuthenticatedRequest, res) => {
+router.post('/upload', upload.single('file'), async (req: AuthenticatedRequest, res) => {
   if (!req.file) {
     res.status(400).json({ error: 'No file uploaded' });
     return;
@@ -62,10 +61,9 @@ router.post('/upload', upload.single('file'), (req: AuthenticatedRequest, res) =
   const id = `f-${uuid().slice(0, 8)}`;
   const now = new Date().toISOString();
 
-  db.prepare(`
-    INSERT INTO files (id, name, original_name, mime_type, size, path, uploaded_by, conversation_id, channel_id, permissions, shared_with, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)
-  `).run(
+  await db.run(
+    `INSERT INTO files (id, name, original_name, mime_type, size, path, uploaded_by, conversation_id, channel_id, permissions, shared_with, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)`,
     id,
     req.file.filename,
     req.file.originalname,
@@ -79,12 +77,11 @@ router.post('/upload', upload.single('file'), (req: AuthenticatedRequest, res) =
     now
   );
 
-  const fileRecord = db
-    .prepare(
-      `SELECT f.*, u.name as uploader_name, u.avatar_color as uploader_color
-       FROM files f JOIN users u ON u.id = f.uploaded_by WHERE f.id = ?`
-    )
-    .get(id) as Record<string, unknown>;
+  const fileRecord = await db.get<Record<string, unknown>>(
+    `SELECT f.*, u.name as uploader_name, u.avatar_color as uploader_color
+     FROM files f JOIN users u ON u.id = f.uploaded_by WHERE f.id = ?`,
+    id
+  );
 
   res.status(201).json({
     file: {
@@ -96,8 +93,8 @@ router.post('/upload', upload.single('file'), (req: AuthenticatedRequest, res) =
   });
 });
 
-router.get('/:id/preview', (req: AuthenticatedRequest, res) => {
-  const file = db.prepare('SELECT * FROM files WHERE id = ?').get(String(req.params.id)) as Record<string, unknown> | undefined;
+router.get('/:id/preview', async (req: AuthenticatedRequest, res) => {
+  const file = await db.get<Record<string, unknown>>('SELECT * FROM files WHERE id = ?', String(req.params.id));
   if (!file || !fs.existsSync(String(file.path))) {
     res.status(404).json({ error: 'File not found' });
     return;
@@ -106,8 +103,8 @@ router.get('/:id/preview', (req: AuthenticatedRequest, res) => {
   res.sendFile(path.resolve(String(file.path)));
 });
 
-router.get('/:id/download', (req: AuthenticatedRequest, res) => {
-  const file = db.prepare('SELECT * FROM files WHERE id = ?').get(String(req.params.id)) as Record<string, unknown> | undefined;
+router.get('/:id/download', async (req: AuthenticatedRequest, res) => {
+  const file = await db.get<Record<string, unknown>>('SELECT * FROM files WHERE id = ?', String(req.params.id));
   if (!file || !fs.existsSync(String(file.path))) {
     res.status(404).json({ error: 'File not found' });
     return;
@@ -115,15 +112,16 @@ router.get('/:id/download', (req: AuthenticatedRequest, res) => {
   res.download(path.resolve(String(file.path)), String(file.original_name));
 });
 
-router.patch('/:id/permissions', (req: AuthenticatedRequest, res) => {
+router.patch('/:id/permissions', async (req: AuthenticatedRequest, res) => {
   const fileId = String(req.params.id);
   const { permissions, sharedWith } = req.body as { permissions?: string; sharedWith?: string[] };
-  const file = db.prepare('SELECT * FROM files WHERE id = ?').get(fileId) as Record<string, unknown> | undefined;
+  const file = await db.get<Record<string, unknown>>('SELECT * FROM files WHERE id = ?', fileId);
   if (!file || file.uploaded_by !== req.userId) {
     res.status(403).json({ error: 'Only the file owner can change permissions' });
     return;
   }
-  db.prepare('UPDATE files SET permissions = ?, shared_with = ? WHERE id = ?').run(
+  await db.run(
+    'UPDATE files SET permissions = ?, shared_with = ? WHERE id = ?',
     permissions || String(file.permissions),
     JSON.stringify(sharedWith || JSON.parse(String(file.shared_with || '[]'))),
     fileId
@@ -131,9 +129,9 @@ router.patch('/:id/permissions', (req: AuthenticatedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.delete('/:id', (req: AuthenticatedRequest, res) => {
+router.delete('/:id', async (req: AuthenticatedRequest, res) => {
   const fileId = String(req.params.id);
-  const file = db.prepare('SELECT * FROM files WHERE id = ?').get(fileId) as Record<string, unknown> | undefined;
+  const file = await db.get<Record<string, unknown>>('SELECT * FROM files WHERE id = ?', fileId);
   if (!file || file.uploaded_by !== req.userId) {
     res.status(403).json({ error: 'Only the file owner can delete this file' });
     return;
@@ -141,7 +139,7 @@ router.delete('/:id', (req: AuthenticatedRequest, res) => {
   if (fs.existsSync(String(file.path))) {
     fs.unlinkSync(String(file.path));
   }
-  db.prepare('DELETE FROM files WHERE id = ?').run(fileId);
+  await db.run('DELETE FROM files WHERE id = ?', fileId);
   res.json({ ok: true });
 });
 

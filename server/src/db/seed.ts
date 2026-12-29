@@ -3,9 +3,13 @@ import path from 'node:path';
 import { db, uploadRoot } from './database.js';
 import { hashPassword } from '../utils/auth.js';
 
-export function seedDatabase(): void {
-  const existing = db.prepare('SELECT COUNT(*) as count FROM users').get() as { count: number };
-  if (existing.count > 0) return;
+export async function seedDatabase(): Promise<void> {
+  const existing = await db.get<{ count: number | string }>('SELECT COUNT(*) as count FROM users');
+  if (Number(existing?.count || 0) > 0) return;
+
+  const prep = (sql: string) => ({
+    run: (...params: unknown[]) => db.run(sql, ...params),
+  });
 
   const now = new Date();
   const iso = (offsetMin = 0) => new Date(now.getTime() + offsetMin * 60000).toISOString();
@@ -65,13 +69,13 @@ export function seedDatabase(): void {
     },
   ];
 
-  const insertUser = db.prepare(`
+  const insertUser = prep(`
     INSERT INTO users (id, name, email, password_hash, avatar_color, title, department, status, custom_status, theme, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'light', ?)
   `);
 
   for (const u of users) {
-    insertUser.run(
+    await insertUser.run(
       u.id,
       u.name,
       u.email,
@@ -86,7 +90,7 @@ export function seedDatabase(): void {
   }
 
   // Contacts for Alex
-  const insertContact = db.prepare(`
+  const insertContact = prep(`
     INSERT INTO contacts (id, user_id, contact_id, group_name, status, requester_id, created_at)
     VALUES (?, ?, ?, ?, 'accepted', ?, ?)
   `);
@@ -100,41 +104,42 @@ export function seedDatabase(): void {
     ['u-alex', 'u-priya', 'AI Labs'],
     ['u-priya', 'u-alex', 'Product'],
   ];
-  pairs.forEach(([u1, u2, grp], idx) => {
-    insertContact.run(`c-${idx + 1}`, u1, u2, grp, u1, iso(-5000));
-  });
+  for (let idx = 0; idx < pairs.length; idx++) {
+    const [u1, u2, grp] = pairs[idx];
+    await insertContact.run(`c-${idx + 1}`, u1, u2, grp, u1, iso(-5000));
+  }
 
   // Conversations
-  const insertConv = db.prepare(`
+  const insertConv = prep(`
     INSERT INTO conversations (id, type, name, avatar_color, created_by, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-  const insertConvMember = db.prepare(`
+  const insertConvMember = prep(`
     INSERT INTO conversation_members (conversation_id, user_id, role, unread_count, last_read_at)
     VALUES (?, ?, ?, ?, ?)
   `);
 
-  insertConv.run('conv-maya', 'dm', '', '#06B6D4', 'u-alex', iso(-1440), iso(-12));
-  insertConvMember.run('conv-maya', 'u-alex', 'member', 0, iso(-12));
-  insertConvMember.run('conv-maya', 'u-maya', 'member', 0, iso(-15));
+  await insertConv.run('conv-maya', 'dm', '', '#06B6D4', 'u-alex', iso(-1440), iso(-12));
+  await insertConvMember.run('conv-maya', 'u-alex', 'member', 0, iso(-12));
+  await insertConvMember.run('conv-maya', 'u-maya', 'member', 0, iso(-15));
 
-  insertConv.run('conv-marcus', 'dm', '', '#10B981', 'u-alex', iso(-2880), iso(-45));
-  insertConvMember.run('conv-marcus', 'u-alex', 'member', 1, iso(-60));
-  insertConvMember.run('conv-marcus', 'u-marcus', 'member', 0, iso(-45));
+  await insertConv.run('conv-marcus', 'dm', '', '#10B981', 'u-alex', iso(-2880), iso(-45));
+  await insertConvMember.run('conv-marcus', 'u-alex', 'member', 1, iso(-60));
+  await insertConvMember.run('conv-marcus', 'u-marcus', 'member', 0, iso(-45));
 
-  insertConv.run('conv-launch', 'group', 'Connectors Launch Crew', '#4F46E5', 'u-alex', iso(-4320), iso(-5));
-  insertConvMember.run('conv-launch', 'u-alex', 'admin', 0, iso(-5));
-  insertConvMember.run('conv-launch', 'u-maya', 'member', 0, iso(-10));
-  insertConvMember.run('conv-launch', 'u-marcus', 'member', 1, iso(-30));
-  insertConvMember.run('conv-launch', 'u-priya', 'member', 0, iso(-10));
+  await insertConv.run('conv-launch', 'group', 'Connectors Launch Crew', '#4F46E5', 'u-alex', iso(-4320), iso(-5));
+  await insertConvMember.run('conv-launch', 'u-alex', 'admin', 0, iso(-5));
+  await insertConvMember.run('conv-launch', 'u-maya', 'member', 0, iso(-10));
+  await insertConvMember.run('conv-launch', 'u-marcus', 'member', 1, iso(-30));
+  await insertConvMember.run('conv-launch', 'u-priya', 'member', 0, iso(-10));
 
   // Messages
-  const insertMsg = db.prepare(`
+  const insertMsg = prep(`
     INSERT INTO messages (id, conversation_id, channel_id, thread_parent_id, sender_id, content, type, attachments, reply_to_id, reactions, is_pinned, read_by, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
-  insertMsg.run(
+  await insertMsg.run(
     'm-1',
     'conv-maya',
     null,
@@ -150,7 +155,7 @@ export function seedDatabase(): void {
     iso(-40),
     iso(-40)
   );
-  insertMsg.run(
+  await insertMsg.run(
     'm-2',
     'conv-maya',
     null,
@@ -166,7 +171,7 @@ export function seedDatabase(): void {
     iso(-25),
     iso(-25)
   );
-  insertMsg.run(
+  await insertMsg.run(
     'm-3',
     'conv-maya',
     null,
@@ -183,7 +188,7 @@ export function seedDatabase(): void {
     iso(-12)
   );
 
-  insertMsg.run(
+  await insertMsg.run(
     'm-4',
     'conv-marcus',
     null,
@@ -200,7 +205,7 @@ export function seedDatabase(): void {
     iso(-45)
   );
 
-  insertMsg.run(
+  await insertMsg.run(
     'm-5',
     'conv-launch',
     null,
@@ -216,7 +221,7 @@ export function seedDatabase(): void {
     iso(-20),
     iso(-20)
   );
-  insertMsg.run(
+  await insertMsg.run(
     'm-6',
     'conv-launch',
     null,
@@ -234,38 +239,40 @@ export function seedDatabase(): void {
   );
 
   // Teams & Channels
-  const insertTeam = db.prepare(`
+  const insertTeam = prep(`
     INSERT INTO teams (id, name, description, avatar_color, is_public, created_by, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
-  const insertTeamMember = db.prepare(`
+  const insertTeamMember = prep(`
     INSERT INTO team_members (team_id, user_id, role, joined_at)
     VALUES (?, ?, ?, ?)
   `);
-  const insertChannel = db.prepare(`
+  const insertChannel = prep(`
     INSERT INTO channels (id, team_id, name, description, type, created_by, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
 
-  insertTeam.run('t-product', 'Product & Design', 'Product strategy, UX design, and launch coordination', '#4F46E5', 1, 'u-alex', iso(-10000));
-  ['u-alex', 'u-maya', 'u-priya', 'u-elena'].forEach((uid, i) => {
-    insertTeamMember.run('t-product', uid, i === 0 ? 'owner' : 'member', iso(-9000));
-  });
+  await insertTeam.run('t-product', 'Product & Design', 'Product strategy, UX design, and launch coordination', '#4F46E5', 1, 'u-alex', iso(-10000));
+  const prodMembers = ['u-alex', 'u-maya', 'u-priya', 'u-elena'];
+  for (let i = 0; i < prodMembers.length; i++) {
+    await insertTeamMember.run('t-product', prodMembers[i], i === 0 ? 'owner' : 'member', iso(-9000));
+  }
 
-  insertTeam.run('t-eng', 'Engineering Core', 'Real-time architecture, WebRTC, and infrastructure', '#10B981', 1, 'u-marcus', iso(-10000));
-  ['u-marcus', 'u-alex', 'u-elena', 'u-priya'].forEach((uid, i) => {
-    insertTeamMember.run('t-eng', uid, i === 0 ? 'owner' : i === 1 ? 'admin' : 'member', iso(-9000));
-  });
+  await insertTeam.run('t-eng', 'Engineering Core', 'Real-time architecture, WebRTC, and infrastructure', '#10B981', 1, 'u-marcus', iso(-10000));
+  const engMembers = ['u-marcus', 'u-alex', 'u-elena', 'u-priya'];
+  for (let i = 0; i < engMembers.length; i++) {
+    await insertTeamMember.run('t-eng', engMembers[i], i === 0 ? 'owner' : i === 1 ? 'admin' : 'member', iso(-9000));
+  }
 
-  insertChannel.run('ch-general', 't-product', 'general', 'Team-wide announcements and updates', 'public', 'u-alex', iso(-9500));
-  insertChannel.run('ch-design', 't-product', 'design-system', 'Typography, tokens, and component reviews', 'public', 'u-maya', iso(-8000));
-  insertChannel.run('ch-exec', 't-product', 'launch-war-room', 'Private launch readiness & release checklist', 'private', 'u-alex', iso(-7000));
+  await insertChannel.run('ch-general', 't-product', 'general', 'Team-wide announcements and updates', 'public', 'u-alex', iso(-9500));
+  await insertChannel.run('ch-design', 't-product', 'design-system', 'Typography, tokens, and component reviews', 'public', 'u-maya', iso(-8000));
+  await insertChannel.run('ch-exec', 't-product', 'launch-war-room', 'Private launch readiness & release checklist', 'private', 'u-alex', iso(-7000));
 
-  insertChannel.run('ch-eng-gen', 't-eng', 'general', 'Engineering announcements and RFCs', 'public', 'u-marcus', iso(-9500));
-  insertChannel.run('ch-webrtc', 't-eng', 'webrtc-media', 'Audio, video, screen share, and TURN/STUN discussion', 'public', 'u-marcus', iso(-6000));
+  await insertChannel.run('ch-eng-gen', 't-eng', 'general', 'Engineering announcements and RFCs', 'public', 'u-marcus', iso(-9500));
+  await insertChannel.run('ch-webrtc', 't-eng', 'webrtc-media', 'Audio, video, screen share, and TURN/STUN discussion', 'public', 'u-marcus', iso(-6000));
 
   // Channel messages + thread
-  insertMsg.run(
+  await insertMsg.run(
     'm-ch-1',
     null,
     'ch-general',
@@ -281,7 +288,7 @@ export function seedDatabase(): void {
     iso(-600),
     iso(-600)
   );
-  insertMsg.run(
+  await insertMsg.run(
     'm-ch-2',
     null,
     'ch-general',
@@ -297,7 +304,7 @@ export function seedDatabase(): void {
     iso(-540),
     iso(-540)
   );
-  insertMsg.run(
+  await insertMsg.run(
     'm-ch-3',
     null,
     'ch-design',
@@ -315,11 +322,11 @@ export function seedDatabase(): void {
   );
 
   // Meetings
-  const insertMeeting = db.prepare(`
+  const insertMeeting = prep(`
     INSERT INTO meetings (id, title, description, host_id, meeting_code, start_time, end_time, recurrence, status, participants, notes, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insertMeeting.run(
+  await insertMeeting.run(
     'mtg-1',
     'Daily Product & Design Standup',
     'Quick 15-minute sync on UI polish and WebRTC testing',
@@ -337,7 +344,7 @@ export function seedDatabase(): void {
     '',
     iso(-1440)
   );
-  insertMeeting.run(
+  await insertMeeting.run(
     'mtg-2',
     'WebRTC Architecture & Scaling Review',
     'Review SFU/mesh topology, screen share bitrate, and call recording',
@@ -355,7 +362,7 @@ export function seedDatabase(): void {
     '',
     iso(-2880)
   );
-  insertMeeting.run(
+  await insertMeeting.run(
     'mtg-3',
     'Connectors Brand Kickoff',
     'Initial design system & branding alignment',
@@ -374,13 +381,13 @@ export function seedDatabase(): void {
   );
 
   // Calls history
-  const insertCall = db.prepare(`
+  const insertCall = prep(`
     INSERT INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insertCall.run('call-1', 'u-maya', JSON.stringify(['u-maya', 'u-alex']), 'video', 0, 'ended', iso(-300), iso(-282), 1080);
-  insertCall.run('call-2', 'u-marcus', JSON.stringify(['u-marcus', 'u-alex']), 'audio', 0, 'missed', iso(-120), iso(-120), 0);
-  insertCall.run('call-3', 'u-alex', JSON.stringify(['u-alex', 'u-maya', 'u-priya']), 'video', 1, 'ended', iso(-1500), iso(-1465), 2100);
+  await insertCall.run('call-1', 'u-maya', JSON.stringify(['u-maya', 'u-alex']), 'video', 0, 'ended', iso(-300), iso(-282), 1080);
+  await insertCall.run('call-2', 'u-marcus', JSON.stringify(['u-marcus', 'u-alex']), 'audio', 0, 'missed', iso(-120), iso(-120), 0);
+  await insertCall.run('call-3', 'u-alex', JSON.stringify(['u-alex', 'u-maya', 'u-priya']), 'video', 1, 'ended', iso(-1500), iso(-1465), 2100);
 
   // Sample Files
   const sampleReadme = path.join(uploadRoot, 'sample-brand-guide.txt');
@@ -388,10 +395,9 @@ export function seedDatabase(): void {
     sampleReadme,
     `CONNECTORS BRAND & ARCHITECTURE GUIDE\n===================================\n\nPrimary Brand Colors:\n- Indigo Core: #4F46E5\n- Teal Pulse: #06B6D4\n- Slate Ink: #0F172A\n\nTypography: Plus Jakarta Sans (Headings), Inter (UI & Body)\n`
   );
-  db.prepare(`
-    INSERT INTO files (id, name, original_name, mime_type, size, path, uploaded_by, conversation_id, channel_id, permissions, shared_with, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  await db.run(
+    `INSERT INTO files (id, name, original_name, mime_type, size, path, uploaded_by, conversation_id, channel_id, permissions, shared_with, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     'f-1',
     'Connectors_Brand_Guide.txt',
     'Connectors_Brand_Guide.txt',
@@ -407,12 +413,12 @@ export function seedDatabase(): void {
   );
 
   // Notifications for Alex
-  const insertNotif = db.prepare(`
+  const insertNotif = prep(`
     INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  insertNotif.run('n-1', 'u-alex', 'missed_call', 'Missed audio call', 'Marcus Vance tried to reach you', '/calls', 0, JSON.stringify({ fromUserId: 'u-marcus' }), iso(-120));
-  insertNotif.run('n-2', 'u-alex', 'mention', 'Priya Patel mentioned @everyone', 'In Connectors Launch Crew: AI meeting notes & action item extraction...', '/chat/conv-launch', 0, JSON.stringify({ conversationId: 'conv-launch' }), iso(-20));
-  insertNotif.run('n-3', 'u-alex', 'meeting', 'Upcoming meeting in 1 hour', 'Daily Product & Design Standup starts soon', '/meetings', 0, JSON.stringify({ meetingId: 'mtg-1' }), iso(-5));
-  insertNotif.run('n-4', 'u-alex', 'file', 'New file shared', 'Maya Lin shared Connectors_Brand_Guide.txt in #design-system', '/files', 1, JSON.stringify({ fileId: 'f-1' }), iso(-400));
+  await insertNotif.run('n-1', 'u-alex', 'missed_call', 'Missed audio call', 'Marcus Vance tried to reach you', '/calls', 0, JSON.stringify({ fromUserId: 'u-marcus' }), iso(-120));
+  await insertNotif.run('n-2', 'u-alex', 'mention', 'Priya Patel mentioned @everyone', 'In Connectors Launch Crew: AI meeting notes & action item extraction...', '/chat/conv-launch', 0, JSON.stringify({ conversationId: 'conv-launch' }), iso(-20));
+  await insertNotif.run('n-3', 'u-alex', 'meeting', 'Upcoming meeting in 1 hour', 'Daily Product & Design Standup starts soon', '/meetings', 0, JSON.stringify({ meetingId: 'mtg-1' }), iso(-5));
+  await insertNotif.run('n-4', 'u-alex', 'file', 'New file shared', 'Maya Lin shared Connectors_Brand_Guide.txt in #design-system', '/files', 1, JSON.stringify({ fileId: 'f-1' }), iso(-400));
 }

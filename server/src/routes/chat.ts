@@ -6,18 +6,20 @@ import { requireAuth, type AuthenticatedRequest } from '../utils/auth.js';
 const router = Router();
 router.use(requireAuth);
 
-function hydrateMessage(row: Record<string, unknown>) {
-  const sender = db
-    .prepare('SELECT id, name, avatar_color, avatar_url, title, status FROM users WHERE id = ?')
-    .get(String(row.sender_id)) as Record<string, unknown> | undefined;
+async function hydrateMessage(row: Record<string, unknown>) {
+  const sender = await db.get<Record<string, unknown>>(
+    'SELECT id, name, avatar_color, avatar_url, title, status FROM users WHERE id = ?',
+    String(row.sender_id)
+  );
 
   let replyTo = null;
   if (row.reply_to_id) {
-    const r = db
-      .prepare('SELECT id, sender_id, content, type, is_deleted FROM messages WHERE id = ?')
-      .get(String(row.reply_to_id)) as Record<string, unknown> | undefined;
+    const r = await db.get<Record<string, unknown>>(
+      'SELECT id, sender_id, content, type, is_deleted FROM messages WHERE id = ?',
+      String(row.reply_to_id)
+    );
     if (r) {
-      const rSender = db.prepare('SELECT name FROM users WHERE id = ?').get(String(r.sender_id)) as { name: string } | undefined;
+      const rSender = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', String(r.sender_id));
       replyTo = {
         id: r.id,
         content: r.is_deleted ? 'Message deleted' : r.content,
@@ -40,45 +42,47 @@ function hydrateMessage(row: Record<string, unknown>) {
   };
 }
 
-router.get('/conversations', (req: AuthenticatedRequest, res) => {
-  const convs = db
-    .prepare(
-      `SELECT c.*, cm.unread_count, cm.muted, cm.is_favorite, cm.is_hidden, cm.request_status, cm.last_read_at
-       FROM conversations c
-       JOIN conversation_members cm ON cm.conversation_id = c.id
-       WHERE cm.user_id = ? AND cm.is_hidden = 0
-       ORDER BY cm.is_favorite DESC, c.updated_at DESC`
-    )
-    .all(req.userId!) as Array<Record<string, unknown>>;
+router.get('/conversations', async (req: AuthenticatedRequest, res) => {
+  const convs = await db.all<Record<string, unknown>>(
+    `SELECT c.*, cm.unread_count, cm.muted, cm.is_favorite, cm.is_hidden, cm.request_status, cm.last_read_at
+     FROM conversations c
+     JOIN conversation_members cm ON cm.conversation_id = c.id
+     WHERE cm.user_id = ? AND cm.is_hidden = 0
+     ORDER BY cm.is_favorite DESC, c.updated_at DESC`,
+    req.userId!
+  );
 
-  const enriched = convs.map((c) => {
-    const members = db
-      .prepare(
+  const enriched = await Promise.all(
+    convs.map(async (c) => {
+      const members = await db.all<Record<string, unknown>>(
         `SELECT u.id, u.name, u.email, u.avatar_color, u.avatar_url, u.title, u.status, u.custom_status, u.public_key, cm.role
          FROM conversation_members cm
          JOIN users u ON u.id = cm.user_id
-         WHERE cm.conversation_id = ?`
-      )
-      .all(String(c.id)) as Array<Record<string, unknown>>;
+         WHERE cm.conversation_id = ?`,
+        String(c.id)
+      );
 
-    const lastMsg = db
-      .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1')
-      .get(String(c.id)) as Record<string, unknown> | undefined;
+      const lastMsg = await db.get<Record<string, unknown>>(
+        'SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1',
+        String(c.id)
+      );
 
-    return {
-      ...c,
-      muted: Boolean(c.muted),
-      is_favorite: Boolean(c.is_favorite),
-      is_hidden: Boolean(c.is_hidden),
-      members,
-      lastMessage: lastMsg ? hydrateMessage(lastMsg) : null,
-    };
-  });
+      return {
+        ...c,
+        muted: Boolean(c.muted),
+        is_favorite: Boolean(c.is_favorite),
+        is_hidden: Boolean(c.is_hidden),
+        request_status: c.request_status || 'accepted',
+        members,
+        lastMessage: lastMsg ? await hydrateMessage(lastMsg) : null,
+      };
+    })
+  );
 
   res.json({ conversations: enriched });
 });
 
-router.post('/conversations', (req: AuthenticatedRequest, res) => {
+router.post('/conversations', async (req: AuthenticatedRequest, res) => {
   const { type, name, memberIds } = req.body as {
     type?: 'dm' | 'group';
     name?: string;
@@ -93,20 +97,21 @@ router.post('/conversations', (req: AuthenticatedRequest, res) => {
 
   const convType = type || (uniqueMembers.length === 2 ? 'dm' : 'group');
 
-  // If DM, return existing DM if present
+  // If DM, return existing DM if present (and unhide it if it was hidden)
   if (convType === 'dm' && uniqueMembers.length === 2) {
     const otherId = uniqueMembers.find((id) => id !== req.userId)!;
-    const existing = db
-      .prepare(
-        `SELECT c.id FROM conversations c
-         JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.user_id = ?
-         JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = ?
-         WHERE c.type = 'dm'`
-      )
-      .get(req.userId!, otherId) as { id: string } | undefined;
+    const existing = await db.get<{ id: string }>(
+      `SELECT c.id FROM conversations c
+       JOIN conversation_members m1 ON m1.conversation_id = c.id AND m1.user_id = ?
+       JOIN conversation_members m2 ON m2.conversation_id = c.id AND m2.user_id = ?
+       WHERE c.type = 'dm'`,
+      req.userId!,
+      otherId
+    );
 
     if (existing) {
-      db.prepare('UPDATE conversation_members SET is_hidden = 0 WHERE conversation_id = ? AND user_id = ?').run(
+      await db.run(
+        'UPDATE conversation_members SET is_hidden = 0 WHERE conversation_id = ? AND user_id = ?',
         existing.id,
         req.userId!
       );
@@ -120,23 +125,36 @@ router.post('/conversations', (req: AuthenticatedRequest, res) => {
   const COLORS = ['#4F46E5', '#06B6D4', '#10B981', '#8B5CF6', '#F59E0B'];
   const color = COLORS[Math.floor(Math.random() * COLORS.length)];
 
-  db.prepare(`
-    INSERT INTO conversations (id, type, name, avatar_color, created_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(id, convType, convType === 'group' ? name?.trim() || 'New Group' : '', color, req.userId!, now, now);
-
-  const insertMem = db.prepare(
-    'INSERT INTO conversation_members (conversation_id, user_id, role, unread_count, request_status, last_read_at) VALUES (?, ?, ?, 0, ?, ?)'
+  await db.run(
+    `INSERT INTO conversations (id, type, name, avatar_color, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    convType,
+    convType === 'group' ? name?.trim() || 'New Group' : '',
+    color,
+    req.userId!,
+    now,
+    now
   );
+
   for (const uid of uniqueMembers) {
     let reqStatus = 'accepted';
     if (convType === 'dm' && uid !== req.userId) {
-      const isContact = db
-        .prepare("SELECT 1 FROM contacts WHERE user_id = ? AND contact_id = ? AND status = 'accepted'")
-        .get(uid, req.userId!);
+      const isContact = await db.get(
+        "SELECT 1 FROM contacts WHERE user_id = ? AND contact_id = ? AND status = 'accepted'",
+        uid,
+        req.userId!
+      );
       if (!isContact) reqStatus = 'pending';
     }
-    insertMem.run(id, uid, uid === req.userId ? 'admin' : 'member', reqStatus, now);
+    await db.run(
+      'INSERT INTO conversation_members (conversation_id, user_id, role, unread_count, request_status, last_read_at) VALUES (?, ?, ?, 0, ?, ?)',
+      id,
+      uid,
+      uid === req.userId ? 'admin' : 'member',
+      reqStatus,
+      now
+    );
   }
 
   const io = req.app.get('io');
@@ -149,11 +167,13 @@ router.post('/conversations', (req: AuthenticatedRequest, res) => {
   res.status(201).json({ conversationId: id, existing: false });
 });
 
-router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
+router.patch('/conversations/:id', async (req: AuthenticatedRequest, res) => {
   const convId = String(req.params.id);
-  const isMember = db
-    .prepare('SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
-    .get(convId, req.userId!);
+  const isMember = await db.get(
+    'SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?',
+    convId,
+    req.userId!
+  );
   if (!isMember) {
     res.status(403).json({ error: 'Not a member of this conversation' });
     return;
@@ -171,56 +191,61 @@ router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
   const now = new Date().toISOString();
 
   if (is_favorite !== undefined) {
-    db.prepare('UPDATE conversation_members SET is_favorite = ? WHERE conversation_id = ? AND user_id = ?').run(
+    await db.run(
+      'UPDATE conversation_members SET is_favorite = ? WHERE conversation_id = ? AND user_id = ?',
       is_favorite ? 1 : 0,
       convId,
       req.userId!
     );
   }
   if (muted !== undefined) {
-    db.prepare('UPDATE conversation_members SET muted = ? WHERE conversation_id = ? AND user_id = ?').run(
+    await db.run(
+      'UPDATE conversation_members SET muted = ? WHERE conversation_id = ? AND user_id = ?',
       muted ? 1 : 0,
       convId,
       req.userId!
     );
   }
   if (is_hidden !== undefined) {
-    db.prepare('UPDATE conversation_members SET is_hidden = ? WHERE conversation_id = ? AND user_id = ?').run(
+    await db.run(
+      'UPDATE conversation_members SET is_hidden = ? WHERE conversation_id = ? AND user_id = ?',
       is_hidden ? 1 : 0,
       convId,
       req.userId!
     );
   }
   if (markUnread) {
-    db.prepare('UPDATE conversation_members SET unread_count = MAX(unread_count, 1) WHERE conversation_id = ? AND user_id = ?').run(
+    await db.run(
+      'UPDATE conversation_members SET unread_count = CASE WHEN unread_count < 1 THEN 1 ELSE unread_count END WHERE conversation_id = ? AND user_id = ?',
       convId,
       req.userId!
     );
   }
 
-  const actor = db.prepare('SELECT name FROM users WHERE id = ?').get(req.userId!) as { name: string } | undefined;
+  const actor = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', req.userId!);
   const actorName = actor?.name || 'Someone';
-  const convRow = db.prepare('SELECT name, type FROM conversations WHERE id = ?').get(convId) as
-    | { name: string; type: string }
-    | undefined;
+  const convRow = await db.get<{ name: string; type: string }>('SELECT name, type FROM conversations WHERE id = ?', convId);
   const systemEvents: Array<{ text: string; notifTitle: string; extraNotifyIds?: string[] }> = [];
 
   if (name !== undefined && name.trim() && name.trim() !== convRow?.name) {
-    db.prepare('UPDATE conversations SET name = ?, updated_at = ? WHERE id = ?').run(name.trim(), now, convId);
+    await db.run('UPDATE conversations SET name = ?, updated_at = ? WHERE id = ?', name.trim(), now, convId);
     systemEvents.push({
       text: `${actorName} renamed the group to "${name.trim()}"`,
       notifTitle: 'Group renamed',
     });
   }
   if (Array.isArray(addMemberIds) && addMemberIds.length > 0) {
-    const insertMem = db.prepare(
-      'INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, unread_count, last_read_at) VALUES (?, ?, ?, 0, ?)'
-    );
     const addedNames: string[] = [];
     for (const uid of addMemberIds) {
-      const info = insertMem.run(convId, uid, 'member', now);
+      const info = await db.run(
+        'INSERT OR IGNORE INTO conversation_members (conversation_id, user_id, role, unread_count, last_read_at) VALUES (?, ?, ?, 0, ?)',
+        convId,
+        uid,
+        'member',
+        now
+      );
       if (info.changes > 0) {
-        const u = db.prepare('SELECT name FROM users WHERE id = ?').get(uid) as { name: string } | undefined;
+        const u = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', uid);
         if (u?.name) addedNames.push(u.name);
       }
     }
@@ -233,10 +258,12 @@ router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
     }
   }
   if (removeMemberId) {
-    const targetUser = db.prepare('SELECT name FROM users WHERE id = ?').get(removeMemberId) as { name: string } | undefined;
-    const delInfo = db
-      .prepare('DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
-      .run(convId, removeMemberId);
+    const targetUser = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', removeMemberId);
+    const delInfo = await db.run(
+      'DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?',
+      convId,
+      removeMemberId
+    );
     if (delInfo.changes > 0) {
       const label =
         removeMemberId === req.userId
@@ -250,24 +277,30 @@ router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
     }
   }
 
-  const members = db
-    .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ?')
-    .all(convId) as Array<{ user_id: string }>;
+  const members = await db.all<{ user_id: string }>(
+    'SELECT user_id FROM conversation_members WHERE conversation_id = ?',
+    convId
+  );
   const io = req.app.get('io');
 
   for (const ev of systemEvents) {
     const sysMsgId = `m-${uuid().slice(0, 8)}`;
-    db.prepare(`
-      INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, read_by, created_at, updated_at)
-      VALUES (?, ?, ?, ?, 'system', '[]', ?, ?, ?)
-    `).run(sysMsgId, convId, req.userId!, ev.text, JSON.stringify([req.userId!]), now, now);
-    db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, convId);
-    const sysRaw = db.prepare('SELECT * FROM messages WHERE id = ?').get(sysMsgId) as Record<string, unknown>;
-    const sysHydrated = hydrateMessage(sysRaw);
-
-    const notifyUserIds = Array.from(
-      new Set([...members.map((m) => m.user_id), ...(ev.extraNotifyIds || [])])
+    await db.run(
+      `INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, read_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'system', '[]', ?, ?, ?)`,
+      sysMsgId,
+      convId,
+      req.userId!,
+      ev.text,
+      JSON.stringify([req.userId!]),
+      now,
+      now
     );
+    await db.run('UPDATE conversations SET updated_at = ? WHERE id = ?', now, convId);
+    const sysRaw = (await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', sysMsgId))!;
+    const sysHydrated = await hydrateMessage(sysRaw);
+
+    const notifyUserIds = Array.from(new Set([...members.map((m) => m.user_id), ...(ev.extraNotifyIds || [])]));
 
     if (io) {
       for (const m of members) {
@@ -276,10 +309,17 @@ router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
       for (const uid of notifyUserIds) {
         if (uid === req.userId) continue;
         const notifId = `n-${uuid().slice(0, 8)}`;
-        db.prepare(`
-          INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
-          VALUES (?, ?, 'group', ?, ?, ?, 0, ?, ?)
-        `).run(notifId, uid, ev.notifTitle, ev.text, `/chat/${convId}`, JSON.stringify({ conversationId: convId }), now);
+        await db.run(
+          `INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
+           VALUES (?, ?, 'group', ?, ?, ?, 0, ?, ?)`,
+          notifId,
+          uid,
+          ev.notifTitle,
+          ev.text,
+          `/chat/${convId}`,
+          JSON.stringify({ conversationId: convId }),
+          now
+        );
         io.to(`user:${uid}`).emit('notification:new', {
           id: notifId,
           type: 'group',
@@ -303,40 +343,62 @@ router.patch('/conversations/:id', (req: AuthenticatedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.post('/conversations/:id/respond', (req: AuthenticatedRequest, res) => {
+router.post('/conversations/:id/respond', async (req: AuthenticatedRequest, res) => {
   const convId = String(req.params.id);
   const { action } = req.body as { action?: 'accept' | 'decline' | 'block' };
   const now = new Date().toISOString();
 
   if (action === 'accept') {
-    db.prepare("UPDATE conversation_members SET request_status = 'accepted' WHERE conversation_id = ? AND user_id = ?").run(
+    await db.run(
+      "UPDATE conversation_members SET request_status = 'accepted' WHERE conversation_id = ? AND user_id = ?",
       convId,
       req.userId!
     );
-    const other = db
-      .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?')
-      .get(convId, req.userId!) as { user_id: string } | undefined;
+    const other = await db.get<{ user_id: string }>(
+      'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?',
+      convId,
+      req.userId!
+    );
     if (other) {
-      db.prepare(`
-        INSERT OR REPLACE INTO contacts (id, user_id, contact_id, group_name, status, requester_id, created_at)
-        VALUES (?, ?, ?, 'General', 'accepted', ?, ?)
-      `).run(`c-${uuid().slice(0, 8)}`, req.userId!, other.user_id, other.user_id, now);
-      db.prepare(`
-        INSERT OR REPLACE INTO contacts (id, user_id, contact_id, group_name, status, requester_id, created_at)
-        VALUES (?, ?, ?, 'General', 'accepted', ?, ?)
-      `).run(`c-${uuid().slice(0, 8)}`, other.user_id, req.userId!, other.user_id, now);
+      await db.run(
+        `INSERT INTO contacts (id, user_id, contact_id, group_name, status, requester_id, created_at)
+         VALUES (?, ?, ?, 'General', 'accepted', ?, ?)
+         ON CONFLICT (user_id, contact_id) DO UPDATE SET status = 'accepted', requester_id = EXCLUDED.requester_id`,
+        `c-${uuid().slice(0, 8)}`,
+        req.userId!,
+        other.user_id,
+        other.user_id,
+        now
+      );
+      await db.run(
+        `INSERT INTO contacts (id, user_id, contact_id, group_name, status, requester_id, created_at)
+         VALUES (?, ?, ?, 'General', 'accepted', ?, ?)
+         ON CONFLICT (user_id, contact_id) DO UPDATE SET status = 'accepted', requester_id = EXCLUDED.requester_id`,
+        `c-${uuid().slice(0, 8)}`,
+        other.user_id,
+        req.userId!,
+        other.user_id,
+        now
+      );
     }
     res.json({ status: 'accepted' });
     return;
   }
 
-  db.prepare('UPDATE conversation_members SET is_hidden = 1 WHERE conversation_id = ? AND user_id = ?').run(convId, req.userId!);
+  await db.run(
+    'UPDATE conversation_members SET is_hidden = 1 WHERE conversation_id = ? AND user_id = ?',
+    convId,
+    req.userId!
+  );
   if (action === 'block') {
-    const other = db
-      .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?')
-      .get(convId, req.userId!) as { user_id: string } | undefined;
+    const other = await db.get<{ user_id: string }>(
+      'SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?',
+      convId,
+      req.userId!
+    );
     if (other) {
-      db.prepare('INSERT OR IGNORE INTO blocked_users (id, user_id, blocked_id, created_at) VALUES (?, ?, ?, ?)').run(
+      await db.run(
+        'INSERT OR IGNORE INTO blocked_users (id, user_id, blocked_id, created_at) VALUES (?, ?, ?, ?)',
         `b-${uuid().slice(0, 8)}`,
         req.userId!,
         other.user_id,
@@ -347,29 +409,34 @@ router.post('/conversations/:id/respond', (req: AuthenticatedRequest, res) => {
   res.json({ status: action || 'declined' });
 });
 
-router.get('/conversations/:id/messages', (req: AuthenticatedRequest, res) => {
+router.get('/conversations/:id/messages', async (req: AuthenticatedRequest, res) => {
   const convId = String(req.params.id);
-  const isMember = db
-    .prepare('SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
-    .get(convId, req.userId!);
+  const isMember = await db.get(
+    'SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?',
+    convId,
+    req.userId!
+  );
 
   if (!isMember) {
     res.status(403).json({ error: 'Not a member of this conversation' });
     return;
   }
 
-  const rows = db
-    .prepare('SELECT * FROM messages WHERE conversation_id = ? AND thread_parent_id IS NULL ORDER BY created_at ASC')
-    .all(convId) as Array<Record<string, unknown>>;
+  const rows = await db.all<Record<string, unknown>>(
+    'SELECT * FROM messages WHERE conversation_id = ? AND thread_parent_id IS NULL ORDER BY created_at ASC',
+    convId
+  );
 
-  res.json({ messages: rows.map(hydrateMessage) });
+  res.json({ messages: await Promise.all(rows.map(hydrateMessage)) });
 });
 
-router.post('/conversations/:id/messages', (req: AuthenticatedRequest, res) => {
+router.post('/conversations/:id/messages', async (req: AuthenticatedRequest, res) => {
   const convId = String(req.params.id);
-  const isMember = db
-    .prepare('SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?')
-    .get(convId, req.userId!);
+  const isMember = await db.get(
+    'SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?',
+    convId,
+    req.userId!
+  );
   if (!isMember) {
     res.status(403).json({ error: 'Not a member of this conversation' });
     return;
@@ -390,10 +457,9 @@ router.post('/conversations/:id/messages', (req: AuthenticatedRequest, res) => {
   const id = `m-${uuid().slice(0, 8)}`;
   const now = new Date().toISOString();
 
-  db.prepare(`
-    INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, reply_to_id, read_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  await db.run(
+    `INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, reply_to_id, read_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     convId,
     req.userId!,
@@ -406,20 +472,22 @@ router.post('/conversations/:id/messages', (req: AuthenticatedRequest, res) => {
     now
   );
 
-  db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, convId);
-  db.prepare('UPDATE conversation_members SET unread_count = unread_count + 1 WHERE conversation_id = ? AND user_id != ?').run(
+  await db.run('UPDATE conversations SET updated_at = ? WHERE id = ?', now, convId);
+  await db.run(
+    'UPDATE conversation_members SET unread_count = unread_count + 1 WHERE conversation_id = ? AND user_id != ?',
     convId,
     req.userId!
   );
 
-  const raw = db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Record<string, unknown>;
-  const hydrated = hydrateMessage(raw);
+  const raw = (await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', id))!;
+  const hydrated = await hydrateMessage(raw);
 
-  const members = db
-    .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ?')
-    .all(convId) as Array<{ user_id: string }>;
+  const members = await db.all<{ user_id: string }>(
+    'SELECT user_id FROM conversation_members WHERE conversation_id = ?',
+    convId
+  );
 
-  const senderUser = db.prepare('SELECT name FROM users WHERE id = ?').get(req.userId!) as { name: string } | undefined;
+  const senderUser = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', req.userId!);
   const msgText = (content || '').toLowerCase();
 
   const io = req.app.get('io');
@@ -428,17 +496,22 @@ router.post('/conversations/:id/messages', (req: AuthenticatedRequest, res) => {
       io.to(`user:${m.user_id}`).emit('message:new', hydrated);
 
       if (m.user_id !== req.userId && msgText.includes('@')) {
-        const memUser = db.prepare('SELECT name FROM users WHERE id = ?').get(m.user_id) as { name: string } | undefined;
+        const memUser = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', m.user_id);
         const isMentioned =
-          msgText.includes('@everyone') ||
-          (memUser && msgText.includes(`@${memUser.name.toLowerCase()}`));
+          msgText.includes('@everyone') || (memUser && msgText.includes(`@${memUser.name.toLowerCase()}`));
         if (isMentioned) {
           const notifId = `n-${uuid().slice(0, 8)}`;
           const body = `${senderUser?.name || 'Someone'} mentioned you: ${(content || '').slice(0, 80)}`;
-          db.prepare(`
-            INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
-            VALUES (?, ?, 'mention', 'You were mentioned', ?, ?, 0, ?, ?)
-          `).run(notifId, m.user_id, body, `/chat/${convId}`, JSON.stringify({ conversationId: convId }), now);
+          await db.run(
+            `INSERT INTO notifications (id, user_id, type, title, body, link, is_read, metadata, created_at)
+             VALUES (?, ?, 'mention', 'You were mentioned', ?, ?, 0, ?, ?)`,
+            notifId,
+            m.user_id,
+            body,
+            `/chat/${convId}`,
+            JSON.stringify({ conversationId: convId }),
+            now
+          );
           io.to(`user:${m.user_id}`).emit('notification:new', {
             id: notifId,
             type: 'mention',
@@ -454,24 +527,25 @@ router.post('/conversations/:id/messages', (req: AuthenticatedRequest, res) => {
   res.status(201).json({ message: hydrated });
 });
 
-router.post('/conversations/:id/read', (req: AuthenticatedRequest, res) => {
+router.post('/conversations/:id/read', async (req: AuthenticatedRequest, res) => {
   const convId = String(req.params.id);
   const now = new Date().toISOString();
-  db.prepare('UPDATE conversation_members SET unread_count = 0, last_read_at = ? WHERE conversation_id = ? AND user_id = ?').run(
+  await db.run(
+    'UPDATE conversation_members SET unread_count = 0, last_read_at = ? WHERE conversation_id = ? AND user_id = ?',
     now,
     convId,
     req.userId!
   );
 
-  const unreadMsgs = db
-    .prepare('SELECT id, read_by FROM messages WHERE conversation_id = ?')
-    .all(convId) as Array<{ id: string; read_by: string }>;
-  const updateRead = db.prepare('UPDATE messages SET read_by = ? WHERE id = ?');
+  const unreadMsgs = await db.all<{ id: string; read_by: string }>(
+    'SELECT id, read_by FROM messages WHERE conversation_id = ?',
+    convId
+  );
   for (const m of unreadMsgs) {
     const arr = JSON.parse(m.read_by || '[]') as string[];
     if (!arr.includes(req.userId!)) {
       arr.push(req.userId!);
-      updateRead.run(JSON.stringify(arr), m.id);
+      await db.run('UPDATE messages SET read_by = ? WHERE id = ?', JSON.stringify(arr), m.id);
     }
   }
 
@@ -485,65 +559,17 @@ router.post('/conversations/:id/read', (req: AuthenticatedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.post('/conversations/:id/respond', (req: AuthenticatedRequest, res) => {
-  const convId = String(req.params.id);
-  const { action } = req.body as { action?: 'accept' | 'decline' | 'block' };
-  const now = new Date().toISOString();
-
-  if (action === 'accept') {
-    db.prepare("UPDATE conversation_members SET request_status = 'accepted' WHERE conversation_id = ? AND user_id = ?").run(
-      convId,
-      req.userId!
-    );
-    const other = db
-      .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?')
-      .get(convId, req.userId!) as { user_id: string } | undefined;
-    if (other) {
-      db.prepare(`
-        INSERT OR REPLACE INTO contacts (id, user_id, contact_id, group_name, status, requester_id, created_at)
-        VALUES (?, ?, ?, 'General', 'accepted', ?, ?)
-      `).run(`c-${uuid().slice(0, 8)}`, req.userId!, other.user_id, other.user_id, now);
-      db.prepare(`
-        INSERT OR REPLACE INTO contacts (id, user_id, contact_id, group_name, status, requester_id, created_at)
-        VALUES (?, ?, ?, 'General', 'accepted', ?, ?)
-      `).run(`c-${uuid().slice(0, 8)}`, other.user_id, req.userId!, other.user_id, now);
-    }
-    res.json({ status: 'accepted' });
-    return;
-  }
-
-  db.prepare('UPDATE conversation_members SET is_hidden = 1 WHERE conversation_id = ? AND user_id = ?').run(convId, req.userId!);
-  if (action === 'block') {
-    const other = db
-      .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?')
-      .get(convId, req.userId!) as { user_id: string } | undefined;
-    if (other) {
-      db.prepare('INSERT OR IGNORE INTO blocked_users (id, user_id, blocked_id, created_at) VALUES (?, ?, ?, ?)').run(
-        `b-${uuid().slice(0, 8)}`,
-        req.userId!,
-        other.user_id,
-        now
-      );
-    }
-  }
-  res.json({ status: action || 'declined' });
-});
-
-router.patch('/messages/:id', (req: AuthenticatedRequest, res) => {
+router.patch('/messages/:id', async (req: AuthenticatedRequest, res) => {
   const msgId = String(req.params.id);
   const { content } = req.body as { content?: string };
-  const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown> | undefined;
+  const msg = await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId);
   if (!msg || msg.sender_id !== req.userId) {
     res.status(403).json({ error: 'Cannot edit this message' });
     return;
   }
   const now = new Date().toISOString();
-  db.prepare('UPDATE messages SET content = ?, is_edited = 1, updated_at = ? WHERE id = ?').run(
-    content?.trim() || '',
-    now,
-    msgId
-  );
-  const updated = hydrateMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown>);
+  await db.run('UPDATE messages SET content = ?, is_edited = 1, updated_at = ? WHERE id = ?', content?.trim() || '', now, msgId);
+  const updated = await hydrateMessage((await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId))!);
   const io = req.app.get('io');
   if (io) {
     if (msg.conversation_id) io.to(`conv:${msg.conversation_id}`).emit('message:updated', updated);
@@ -552,19 +578,20 @@ router.patch('/messages/:id', (req: AuthenticatedRequest, res) => {
   res.json({ message: updated });
 });
 
-router.delete('/messages/:id', (req: AuthenticatedRequest, res) => {
+router.delete('/messages/:id', async (req: AuthenticatedRequest, res) => {
   const msgId = String(req.params.id);
-  const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown> | undefined;
+  const msg = await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId);
   if (!msg || msg.sender_id !== req.userId) {
     res.status(403).json({ error: 'Cannot delete this message' });
     return;
   }
   const now = new Date().toISOString();
-  db.prepare("UPDATE messages SET content = 'This message was deleted', is_deleted = 1, attachments = '[]', updated_at = ? WHERE id = ?").run(
+  await db.run(
+    "UPDATE messages SET content = 'This message was deleted', is_deleted = 1, attachments = '[]', updated_at = ? WHERE id = ?",
     now,
     msgId
   );
-  const updated = hydrateMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown>);
+  const updated = await hydrateMessage((await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId))!);
   const io = req.app.get('io');
   if (io) {
     if (msg.conversation_id) io.to(`conv:${msg.conversation_id}`).emit('message:updated', updated);
@@ -573,7 +600,7 @@ router.delete('/messages/:id', (req: AuthenticatedRequest, res) => {
   res.json({ message: updated });
 });
 
-router.post('/messages/bulk-delete', (req: AuthenticatedRequest, res) => {
+router.post('/messages/bulk-delete', async (req: AuthenticatedRequest, res) => {
   const { messageIds } = req.body as { messageIds?: string[] };
   if (!Array.isArray(messageIds) || messageIds.length === 0) {
     res.status(400).json({ error: 'messageIds array is required' });
@@ -586,15 +613,16 @@ router.post('/messages/bulk-delete', (req: AuthenticatedRequest, res) => {
 
   for (const rawId of messageIds) {
     const msgId = String(rawId);
-    const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown> | undefined;
+    const msg = await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId);
     if (!msg || msg.sender_id !== req.userId) continue;
 
-    db.prepare("UPDATE messages SET content = 'This message was deleted', is_deleted = 1, attachments = '[]', updated_at = ? WHERE id = ?").run(
+    await db.run(
+      "UPDATE messages SET content = 'This message was deleted', is_deleted = 1, attachments = '[]', updated_at = ? WHERE id = ?",
       now,
       msgId
     );
     deletedIds.push(msgId);
-    const updated = hydrateMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown>);
+    const updated = await hydrateMessage((await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId))!);
     if (io) {
       if (msg.conversation_id) io.to(`conv:${msg.conversation_id}`).emit('message:updated', updated);
       if (msg.channel_id) io.to(`chan:${msg.channel_id}`).emit('message:updated', updated);
@@ -604,14 +632,14 @@ router.post('/messages/bulk-delete', (req: AuthenticatedRequest, res) => {
   res.json({ deletedIds });
 });
 
-router.post('/messages/:id/react', (req: AuthenticatedRequest, res) => {
+router.post('/messages/:id/react', async (req: AuthenticatedRequest, res) => {
   const msgId = String(req.params.id);
   const { emoji } = req.body as { emoji?: string };
   if (!emoji) {
     res.status(400).json({ error: 'Emoji required' });
     return;
   }
-  const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown> | undefined;
+  const msg = await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId);
   if (!msg) {
     res.status(404).json({ error: 'Message not found' });
     return;
@@ -625,8 +653,8 @@ router.post('/messages/:id/react', (req: AuthenticatedRequest, res) => {
     reactions[emoji] = [...list, req.userId!];
   }
 
-  db.prepare('UPDATE messages SET reactions = ? WHERE id = ?').run(JSON.stringify(reactions), msgId);
-  const updated = hydrateMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown>);
+  await db.run('UPDATE messages SET reactions = ? WHERE id = ?', JSON.stringify(reactions), msgId);
+  const updated = await hydrateMessage((await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId))!);
   const io = req.app.get('io');
   if (io) {
     if (msg.conversation_id) io.to(`conv:${msg.conversation_id}`).emit('message:updated', updated);
@@ -635,16 +663,16 @@ router.post('/messages/:id/react', (req: AuthenticatedRequest, res) => {
   res.json({ message: updated });
 });
 
-router.post('/messages/:id/pin', (req: AuthenticatedRequest, res) => {
+router.post('/messages/:id/pin', async (req: AuthenticatedRequest, res) => {
   const msgId = String(req.params.id);
-  const msg = db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown> | undefined;
+  const msg = await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId);
   if (!msg) {
     res.status(404).json({ error: 'Message not found' });
     return;
   }
   const nextPinned = msg.is_pinned ? 0 : 1;
-  db.prepare('UPDATE messages SET is_pinned = ? WHERE id = ?').run(nextPinned, msgId);
-  const updated = hydrateMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(msgId) as Record<string, unknown>);
+  await db.run('UPDATE messages SET is_pinned = ? WHERE id = ?', nextPinned, msgId);
+  const updated = await hydrateMessage((await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', msgId))!);
   const io = req.app.get('io');
   if (io) {
     if (msg.conversation_id) io.to(`conv:${msg.conversation_id}`).emit('message:updated', updated);
@@ -653,21 +681,20 @@ router.post('/messages/:id/pin', (req: AuthenticatedRequest, res) => {
   res.json({ message: updated });
 });
 
-router.post('/messages/:id/forward', (req: AuthenticatedRequest, res) => {
+router.post('/messages/:id/forward', async (req: AuthenticatedRequest, res) => {
   const { targetConversationId } = req.body as { targetConversationId?: string };
-  const orig = db.prepare('SELECT * FROM messages WHERE id = ?').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  const orig = await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', String(req.params.id));
   if (!orig || !targetConversationId) {
     res.status(400).json({ error: 'Original message and targetConversationId required' });
     return;
   }
-  const origSender = db.prepare('SELECT name FROM users WHERE id = ?').get(String(orig.sender_id)) as { name: string } | undefined;
+  const origSender = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', String(orig.sender_id));
   const newId = `m-${uuid().slice(0, 8)}`;
   const now = new Date().toISOString();
 
-  db.prepare(`
-    INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, forwarded_from, read_by, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  await db.run(
+    `INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, forwarded_from, read_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     newId,
     targetConversationId,
     req.userId!,
@@ -679,12 +706,13 @@ router.post('/messages/:id/forward', (req: AuthenticatedRequest, res) => {
     now,
     now
   );
-  db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now, targetConversationId);
+  await db.run('UPDATE conversations SET updated_at = ? WHERE id = ?', now, targetConversationId);
 
-  const hydrated = hydrateMessage(db.prepare('SELECT * FROM messages WHERE id = ?').get(newId) as Record<string, unknown>);
-  const members = db
-    .prepare('SELECT user_id FROM conversation_members WHERE conversation_id = ?')
-    .all(targetConversationId) as Array<{ user_id: string }>;
+  const hydrated = await hydrateMessage((await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', newId))!);
+  const members = await db.all<{ user_id: string }>(
+    'SELECT user_id FROM conversation_members WHERE conversation_id = ?',
+    targetConversationId
+  );
   const io = req.app.get('io');
   if (io) {
     for (const m of members) {
@@ -694,22 +722,22 @@ router.post('/messages/:id/forward', (req: AuthenticatedRequest, res) => {
   res.status(201).json({ message: hydrated });
 });
 
-router.get('/search', (req: AuthenticatedRequest, res) => {
+router.get('/search', async (req: AuthenticatedRequest, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   if (!q) {
     res.json({ results: [] });
     return;
   }
-  const rows = db
-    .prepare(
-      `SELECT m.* FROM messages m
-       LEFT JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
-       WHERE m.is_deleted = 0 AND LOWER(m.content) LIKE ? AND (cm.user_id IS NOT NULL OR m.channel_id IS NOT NULL)
-       ORDER BY m.created_at DESC LIMIT 30`
-    )
-    .all(req.userId!, `%${q}%`) as Array<Record<string, unknown>>;
+  const rows = await db.all<Record<string, unknown>>(
+    `SELECT m.* FROM messages m
+     LEFT JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ?
+     WHERE m.is_deleted = 0 AND LOWER(m.content) LIKE ? AND (cm.user_id IS NOT NULL OR m.channel_id IS NOT NULL)
+     ORDER BY m.created_at DESC LIMIT 30`,
+    req.userId!,
+    `%${q}%`
+  );
 
-  res.json({ results: rows.map(hydrateMessage) });
+  res.json({ results: await Promise.all(rows.map(hydrateMessage)) });
 });
 
 export default router;

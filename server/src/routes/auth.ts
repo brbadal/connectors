@@ -15,7 +15,7 @@ import { sendResetCodeEmail } from '../utils/mailer.js';
 const router = Router();
 const COLORS = ['#4F46E5', '#06B6D4', '#10B981', '#8B5CF6', '#F59E0B', '#EC4899', '#3B82F6'];
 
-function createSessionForUser(userId: string, req: AuthenticatedRequest) {
+async function createSessionForUser(userId: string, req: AuthenticatedRequest) {
   const sessionId = uuid();
   const exp = Date.now() + 7 * 24 * 60 * 60 * 1000;
   const token = signToken({ userId, sessionId, exp });
@@ -23,15 +23,22 @@ function createSessionForUser(userId: string, req: AuthenticatedRequest) {
   const ua = req.headers['user-agent'] || 'Web Browser';
   const ip = req.ip || '127.0.0.1';
 
-  db.prepare(`
-    INSERT INTO sessions (id, user_id, token_hash, device_info, ip_address, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(sessionId, userId, hashToken(token), ua.slice(0, 120), ip, now, new Date(exp).toISOString());
+  await db.run(
+    `INSERT INTO sessions (id, user_id, token_hash, device_info, ip_address, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    sessionId,
+    userId,
+    hashToken(token),
+    ua.slice(0, 120),
+    ip,
+    now,
+    new Date(exp).toISOString()
+  );
 
   return { token, sessionId };
 }
 
-router.post('/register', (req: AuthenticatedRequest, res) => {
+router.post('/register', async (req: AuthenticatedRequest, res) => {
   const { name, email, password, title, department } = req.body as {
     name?: string;
     email?: string;
@@ -46,7 +53,7 @@ router.post('/register', (req: AuthenticatedRequest, res) => {
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+  const exists = await db.get('SELECT id FROM users WHERE email = ?', normalizedEmail);
   if (exists) {
     res.status(409).json({ error: 'An account with this email already exists' });
     return;
@@ -56,10 +63,9 @@ router.post('/register', (req: AuthenticatedRequest, res) => {
   const color = COLORS[Math.floor(Math.random() * COLORS.length)];
   const now = new Date().toISOString();
 
-  db.prepare(`
-    INSERT INTO users (id, name, email, password_hash, avatar_color, title, department, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?)
-  `).run(
+  await db.run(
+    `INSERT INTO users (id, name, email, password_hash, avatar_color, title, department, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'online', ?)`,
     id,
     name.trim(),
     normalizedEmail,
@@ -71,52 +77,57 @@ router.post('/register', (req: AuthenticatedRequest, res) => {
   );
 
   // Auto-add to public teams so new users have immediate collaboration context
-  const publicTeams = db.prepare('SELECT id FROM teams WHERE is_public = 1').all() as Array<{ id: string }>;
-  const addTeamMember = db.prepare('INSERT OR IGNORE INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)');
+  const publicTeams = await db.all<{ id: string }>('SELECT id FROM teams WHERE is_public = 1');
   for (const t of publicTeams) {
-    addTeamMember.run(t.id, id, 'member', now);
+    await db.run(
+      'INSERT OR IGNORE INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)',
+      t.id,
+      id,
+      'member',
+      now
+    );
   }
 
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as Record<string, unknown>;
-  const { token, sessionId } = createSessionForUser(id, req);
+  const user = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', id);
+  const { token, sessionId } = await createSessionForUser(id, req);
 
   res.status(201).json({ token, sessionId, user: sanitizeUser(user) });
 });
 
-router.post('/login', (req: AuthenticatedRequest, res) => {
+router.post('/login', async (req: AuthenticatedRequest, res) => {
   const { email, password } = req.body as { email?: string; password?: string };
   if (!email || !password) {
     res.status(400).json({ error: 'Email and password are required' });
     return;
   }
 
-  const user = db
-    .prepare('SELECT * FROM users WHERE email = ?')
-    .get(email.trim().toLowerCase()) as Record<string, unknown> | undefined;
+  const user = await db.get<Record<string, unknown>>(
+    'SELECT * FROM users WHERE email = ?',
+    email.trim().toLowerCase()
+  );
 
   if (!user || !verifyPassword(password, String(user.password_hash))) {
     res.status(401).json({ error: 'Invalid email or password' });
     return;
   }
 
-  db.prepare("UPDATE users SET status = CASE WHEN status = 'offline' THEN 'online' ELSE status END WHERE id = ?").run(
+  await db.run(
+    "UPDATE users SET status = CASE WHEN status = 'offline' THEN 'online' ELSE status END WHERE id = ?",
     String(user.id)
   );
-  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(String(user.id)) as Record<string, unknown>;
-  const { token, sessionId } = createSessionForUser(String(user.id), req);
+  const updated = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', String(user.id));
+  const { token, sessionId } = await createSessionForUser(String(user.id), req);
 
   res.json({ token, sessionId, user: sanitizeUser(updated) });
 });
 
-router.post('/demo', (req: AuthenticatedRequest, res) => {
-  const user = db.prepare("SELECT * FROM users WHERE email = 'alex@connectors.io'").get() as
-    | Record<string, unknown>
-    | undefined;
+router.post('/demo', async (req: AuthenticatedRequest, res) => {
+  const user = await db.get<Record<string, unknown>>("SELECT * FROM users WHERE email = 'alex@connectors.io'");
   if (!user) {
     res.status(404).json({ error: 'Demo user not found' });
     return;
   }
-  const { token, sessionId } = createSessionForUser(String(user.id), req);
+  const { token, sessionId } = await createSessionForUser(String(user.id), req);
   res.json({ token, sessionId, user: sanitizeUser(user) });
 });
 
@@ -148,7 +159,7 @@ router.post('/google', async (req: AuthenticatedRequest, res) => {
   }
 
   const normalizedEmail = verifiedEmail;
-  let user = db.prepare('SELECT * FROM users WHERE email = ?').get(normalizedEmail) as Record<string, unknown> | undefined;
+  let user = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE email = ?', normalizedEmail);
   const now = new Date().toISOString();
 
   if (!user) {
@@ -156,38 +167,50 @@ router.post('/google', async (req: AuthenticatedRequest, res) => {
     const color = COLORS[Math.floor(Math.random() * COLORS.length)];
     const displayName = verifiedName || normalizedEmail.split('@')[0];
 
-    db.prepare(`
-      INSERT INTO users (id, name, email, password_hash, avatar_color, title, department, status, auth_provider, created_at)
-      VALUES (?, ?, ?, ?, ?, 'Google User', 'Workspace', 'online', 'google', ?)
-    `).run(id, displayName, normalizedEmail, hashPassword(uuid()), color, now);
+    await db.run(
+      `INSERT INTO users (id, name, email, password_hash, avatar_color, title, department, status, auth_provider, created_at)
+       VALUES (?, ?, ?, ?, ?, 'Google User', 'Workspace', 'online', 'google', ?)`,
+      id,
+      displayName,
+      normalizedEmail,
+      hashPassword(uuid()),
+      color,
+      now
+    );
 
-    const publicTeams = db.prepare('SELECT id FROM teams WHERE is_public = 1').all() as Array<{ id: string }>;
-    const addTeamMember = db.prepare('INSERT OR IGNORE INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)');
+    const publicTeams = await db.all<{ id: string }>('SELECT id FROM teams WHERE is_public = 1');
     for (const t of publicTeams) {
-      addTeamMember.run(t.id, id, 'member', now);
+      await db.run(
+        'INSERT OR IGNORE INTO team_members (team_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)',
+        t.id,
+        id,
+        'member',
+        now
+      );
     }
 
-    user = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as Record<string, unknown>;
+    user = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', id);
   } else {
-    db.prepare("UPDATE users SET status = CASE WHEN status = 'offline' THEN 'online' ELSE status END WHERE id = ?").run(
+    await db.run(
+      "UPDATE users SET status = CASE WHEN status = 'offline' THEN 'online' ELSE status END WHERE id = ?",
       String(user.id)
     );
-    user = db.prepare('SELECT * FROM users WHERE id = ?').get(String(user.id)) as Record<string, unknown>;
+    user = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', String(user.id));
   }
 
-  const { token, sessionId } = createSessionForUser(String(user.id), req);
+  const { token, sessionId } = await createSessionForUser(String(user!.id), req);
   res.json({ token, sessionId, user: sanitizeUser(user) });
 });
 
-router.post('/logout', requireAuth, (req: AuthenticatedRequest, res) => {
+router.post('/logout', requireAuth, async (req: AuthenticatedRequest, res) => {
   if (req.sessionId) {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(req.sessionId);
+    await db.run('DELETE FROM sessions WHERE id = ?', req.sessionId);
   }
   res.json({ ok: true });
 });
 
-router.get('/me', requireAuth, (req: AuthenticatedRequest, res) => {
-  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as Record<string, unknown> | undefined;
+router.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const user = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', req.userId!);
   if (!user) {
     res.status(404).json({ error: 'User not found' });
     return;
@@ -195,23 +218,24 @@ router.get('/me', requireAuth, (req: AuthenticatedRequest, res) => {
   res.json({ user: sanitizeUser(user), sessionId: req.sessionId });
 });
 
-router.get('/sessions', requireAuth, (req: AuthenticatedRequest, res) => {
-  const rows = db
-    .prepare('SELECT id, device_info, ip_address, created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC')
-    .all(req.userId!) as Array<Record<string, unknown>>;
+router.get('/sessions', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const rows = await db.all<Record<string, unknown>>(
+    'SELECT id, device_info, ip_address, created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC',
+    req.userId!
+  );
   res.json({
     sessions: rows.map((s) => ({ ...s, current: s.id === req.sessionId })),
   });
 });
 
-router.delete('/sessions/:id', requireAuth, (req: AuthenticatedRequest, res) => {
-  db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(String(req.params.id), req.userId!);
+router.delete('/sessions/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
+  await db.run('DELETE FROM sessions WHERE id = ? AND user_id = ?', String(req.params.id), req.userId!);
   res.json({ ok: true });
 });
 
-router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res) => {
+router.patch('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
   const { name, email, title, department, avatar_color, avatar_url, theme } = req.body as Record<string, string | undefined>;
-  const existing = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as Record<string, unknown>;
+  const existing = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', req.userId!);
   if (!existing) {
     res.status(404).json({ error: 'User not found' });
     return;
@@ -225,7 +249,7 @@ router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res) => {
       return;
     }
     if (normalized !== nextEmail) {
-      const taken = db.prepare('SELECT id FROM users WHERE email = ? AND id != ?').get(normalized, req.userId!);
+      const taken = await db.get('SELECT id FROM users WHERE email = ? AND id != ?', normalized, req.userId!);
       if (taken) {
         res.status(409).json({ error: 'This email is already in use by another account' });
         return;
@@ -234,9 +258,8 @@ router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res) => {
     }
   }
 
-  db.prepare(`
-    UPDATE users SET name = ?, email = ?, title = ?, department = ?, avatar_color = ?, avatar_url = ?, theme = ? WHERE id = ?
-  `).run(
+  await db.run(
+    `UPDATE users SET name = ?, email = ?, title = ?, department = ?, avatar_color = ?, avatar_url = ?, theme = ? WHERE id = ?`,
     name?.trim() || String(existing.name),
     nextEmail,
     title?.trim() ?? String(existing.title),
@@ -247,7 +270,7 @@ router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res) => {
     req.userId!
   );
 
-  const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId!) as Record<string, unknown>;
+  const updated = await db.get<Record<string, unknown>>('SELECT * FROM users WHERE id = ?', req.userId!);
   const io = req.app.get('io');
   if (io) {
     io.emit('users:updated', { userId: req.userId! });
@@ -255,15 +278,15 @@ router.patch('/profile', requireAuth, (req: AuthenticatedRequest, res) => {
   res.json({ user: sanitizeUser(updated) });
 });
 
-router.delete('/account', requireAuth, (req: AuthenticatedRequest, res) => {
+router.delete('/account', requireAuth, async (req: AuthenticatedRequest, res) => {
   const userId = req.userId!;
-  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM notifications WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM contacts WHERE user_id = ? OR contact_id = ?').run(userId, userId);
-  db.prepare('DELETE FROM blocked_users WHERE user_id = ? OR blocked_id = ?').run(userId, userId);
-  db.prepare('DELETE FROM conversation_members WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM team_members WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  await db.run('DELETE FROM sessions WHERE user_id = ?', userId);
+  await db.run('DELETE FROM notifications WHERE user_id = ?', userId);
+  await db.run('DELETE FROM contacts WHERE user_id = ? OR contact_id = ?', userId, userId);
+  await db.run('DELETE FROM blocked_users WHERE user_id = ? OR blocked_id = ?', userId, userId);
+  await db.run('DELETE FROM conversation_members WHERE user_id = ?', userId);
+  await db.run('DELETE FROM team_members WHERE user_id = ?', userId);
+  await db.run('DELETE FROM users WHERE id = ?', userId);
 
   const io = req.app.get('io');
   if (io) {
@@ -272,18 +295,18 @@ router.delete('/account', requireAuth, (req: AuthenticatedRequest, res) => {
   res.json({ ok: true });
 });
 
-router.patch('/password', requireAuth, (req: AuthenticatedRequest, res) => {
+router.patch('/password', requireAuth, async (req: AuthenticatedRequest, res) => {
   const { currentPassword, newPassword } = req.body as { currentPassword?: string; newPassword?: string };
   if (!currentPassword || !newPassword || newPassword.length < 6) {
     res.status(400).json({ error: 'Current password and new password (6+ chars) are required' });
     return;
   }
-  const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.userId!) as { password_hash: string };
+  const user = (await db.get<{ password_hash: string }>('SELECT password_hash FROM users WHERE id = ?', req.userId!))!;
   if (!verifyPassword(currentPassword, user.password_hash)) {
     res.status(400).json({ error: 'Current password is incorrect' });
     return;
   }
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.userId!);
+  await db.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(newPassword), req.userId!);
   res.json({ ok: true });
 });
 
@@ -296,7 +319,7 @@ router.post('/forgot-password', async (req, res) => {
     res.status(400).json({ error: 'Please enter your work email' });
     return;
   }
-  const user = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
+  const user = await db.get('SELECT id FROM users WHERE email = ?', normalizedEmail);
   if (!user) {
     res.status(404).json({ error: 'No account found with this email' });
     return;
@@ -318,7 +341,7 @@ router.post('/forgot-password', async (req, res) => {
   });
 });
 
-router.post('/reset-password', (req, res) => {
+router.post('/reset-password', async (req, res) => {
   const { email, code, newPassword } = req.body as { email?: string; code?: string; newPassword?: string };
   const normalizedEmail = (email || '').trim().toLowerCase();
   if (!normalizedEmail || !code?.trim() || !newPassword || newPassword.length < 6) {
@@ -330,7 +353,7 @@ router.post('/reset-password', (req, res) => {
     res.status(400).json({ error: 'Invalid or expired reset code' });
     return;
   }
-  db.prepare('UPDATE users SET password_hash = ? WHERE email = ?').run(hashPassword(newPassword), normalizedEmail);
+  await db.run('UPDATE users SET password_hash = ? WHERE email = ?', hashPassword(newPassword), normalizedEmail);
   resetCodes.delete(normalizedEmail);
   res.json({ ok: true });
 });

@@ -106,6 +106,10 @@ router.post('/conversations', (req: AuthenticatedRequest, res) => {
       .get(req.userId!, otherId) as { id: string } | undefined;
 
     if (existing) {
+      db.prepare('UPDATE conversation_members SET is_hidden = 0 WHERE conversation_id = ? AND user_id = ?').run(
+        existing.id,
+        req.userId!
+      );
       res.json({ conversationId: existing.id, existing: true });
       return;
     }

@@ -218,7 +218,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
               style={{
                 padding: 20,
                 borderRadius: 22,
-                boxShadow: '0 28px 65px rgba(15, 23, 42, 0.18)',
+                boxShadow: 'none',
                 background: '#0F172A',
                 color: '#FFFFFF',
                 border: '1px solid rgba(255,255,255,0.14)',
@@ -326,7 +326,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
                 color: '#0F172A',
                 padding: '10px 14px',
                 borderRadius: 14,
-                boxShadow: '0 12px 30px rgba(15, 23, 42, 0.14)',
+                boxShadow: 'none',
                 border: '1px solid rgba(226, 232, 240, 0.9)',
                 display: 'flex',
                 alignItems: 'center',

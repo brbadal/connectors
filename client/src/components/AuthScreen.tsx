@@ -29,7 +29,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
   const [resetNewPass, setResetNewPass] = useState('');
   const [forgotNotice, setForgotNotice] = useState('');
   const [forgotError, setForgotError] = useState('');
-  const googleClientId = (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID as string | undefined;
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
   const handleGoogleClick = () => {
     if (!googleClientId) {

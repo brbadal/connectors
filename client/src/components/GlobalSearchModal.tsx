@@ -104,7 +104,7 @@ export const GlobalSearchModal: React.FC<Props> = ({
         style={{
           maxWidth: 740,
           borderRadius: 18,
-          boxShadow: '0 24px 60px rgba(15, 23, 42, 0.28)',
+          boxShadow: 'none',
           border: '1px solid var(--border-strong)',
         }}
         onClick={(e) => e.stopPropagation()}

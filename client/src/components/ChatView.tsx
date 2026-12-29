@@ -169,6 +169,7 @@ export const ChatView: React.FC<Props> = ({
   };
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [lastReadCutoff, setLastReadCutoff] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [forwardingMsg, setForwardingMsg] = useState<Message | null>(null);
   const [openMenuMsgId, setOpenMenuMsgId] = useState<string | null>(null);
@@ -304,6 +305,8 @@ export const ChatView: React.FC<Props> = ({
     setShowAiMenu(false);
     setShowEmojis(false);
     setShowGifs(false);
+    const currentConv = conversations.find((c) => c.id === activeConvId);
+    setLastReadCutoff(currentConv && currentConv.unread_count > 0 ? ((currentConv as any).last_read_at || null) : null);
     requestAnimationFrame(() => composerRef.current?.focus());
 
     const load = async () => {
@@ -481,6 +484,7 @@ export const ChatView: React.FC<Props> = ({
 
     const caption = text.trim();
     const replyId = replyTo?.id;
+    setLastReadCutoff(null);
 
     if (stagedFiles.length > 0) {
       setSendingFiles(true);
@@ -1913,7 +1917,29 @@ export const ChatView: React.FC<Props> = ({
                   }}
                   style={{ flex: 1, overflowY: 'auto', padding: '24px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}
                 >
-                  {messages.map((msg, msgIdx) => {
+                  {(() => {
+                    const firstUnreadMsgId = lastReadCutoff
+                      ? messages.find((m) => m.sender_id !== currentUser.id && m.created_at > lastReadCutoff)?.id ?? null
+                      : null;
+                    return messages.map((msg, msgIdx) => {
+                      const isFirstUnread = firstUnreadMsgId === msg.id;
+                      const lastReadDivider = isFirstUnread ? (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            margin: '8px 0',
+                            color: 'var(--brand-primary)',
+                            fontSize: 12,
+                            fontWeight: 700,
+                          }}
+                        >
+                          <div style={{ flex: 1, height: 1, background: 'var(--brand-primary)', opacity: 0.45 }} />
+                          <span>Last read</span>
+                          <div style={{ flex: 1, height: 1, background: 'var(--brand-primary)', opacity: 0.45 }} />
+                        </div>
+                      ) : null;
                     const prevMsg = msgIdx > 0 ? messages[msgIdx - 1] : null;
                     const msgDay = new Date(msg.created_at).toDateString();
                     const prevDay = prevMsg ? new Date(prevMsg.created_at).toDateString() : null;
@@ -1922,10 +1948,11 @@ export const ChatView: React.FC<Props> = ({
                       : 0;
                     const showDateSeparator = !prevMsg || msgDay !== prevDay || timeGap > 2 * 60 * 60 * 1000;
 
-                    if (msg.type === 'system') {
-                      return (
-                        <React.Fragment key={msg.id}>
-                          {showDateSeparator && (
+                      if (msg.type === 'system') {
+                        return (
+                          <React.Fragment key={msg.id}>
+                            {lastReadDivider}
+                            {showDateSeparator && (
                             <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-muted)', margin: '8px 0 4px', fontWeight: 500 }}>
                               {formatDateSeparator(msg.created_at)}
                             </div>
@@ -1985,6 +2012,7 @@ export const ChatView: React.FC<Props> = ({
 
                     return (
                       <React.Fragment key={msg.id}>
+                        {lastReadDivider}
                         {showDateSeparator && (
                           <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-muted)', margin: '8px 0 4px', fontWeight: 500 }}>
                             {formatDateSeparator(msg.created_at)}
@@ -2493,7 +2521,8 @@ export const ChatView: React.FC<Props> = ({
                       </div>
                       </React.Fragment>
                     );
-                  })}
+                  });
+                  })()}
 
                   {typingUsers.length > 0 && (() => {
                     const names = typingUsers.map((uid) => usersById.get(uid)?.name || 'Someone');

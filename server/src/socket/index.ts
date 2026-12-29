@@ -335,6 +335,21 @@ export function setupSocket(io: Server): void {
               targetUserId,
               now
             );
+            // Update auto-generated Call Group name (e.g. "badal, Second, Thired +1") if it hasn't been custom-renamed
+            const existingGrp = await db.get<{ name: string }>('SELECT name FROM conversations WHERE id = ?', info.groupConvId);
+            const memRows = await db.all<{ name: string }>(
+              `SELECT u.name FROM conversation_members cm JOIN users u ON u.id = cm.user_id WHERE cm.conversation_id = ?`,
+              info.groupConvId
+            );
+            const firstNames = memRows.map((m) => m.name.split(' ')[0]);
+            const nameSet = new Set(firstNames);
+            const nameParts = (existingGrp?.name || '').split(',').map((s) => s.trim()).filter(Boolean);
+            const wasAutoNamed =
+              nameParts.length >= 2 && nameParts.every((p) => nameSet.has(p) || /^\+\d+$/.test(p) || p.includes(' +'));
+            if (wasAutoNamed && firstNames.length >= 3) {
+              const updatedName = firstNames.slice(0, 3).join(', ') + (firstNames.length > 3 ? ` +${firstNames.length - 3}` : '');
+              await db.run('UPDATE conversations SET name = ?, updated_at = ? WHERE id = ?', updatedName, now, info.groupConvId);
+            }
           }
           for (const pid of info.participants) {
             io.in(`user:${pid}`).socketsJoin(`conv:${info.groupConvId}`);

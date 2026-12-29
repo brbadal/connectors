@@ -142,6 +142,19 @@ export function setupSocket(io: Server): void {
     );
     for (const ch of channels) socket.join(`chan:${ch.id}`);
 
+    // If this user is currently being rung in an active call, deliver call:incoming on connect
+    for (const info of activeCalls.values()) {
+      if (info.participants.includes(userId) && !info.joinedUserIds.has(userId) && !info.answered) {
+        const caller = await db.get('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', info.callerId);
+        socket.emit('call:incoming', {
+          callId: info.id,
+          caller,
+          type: info.type,
+          isGroup: info.participants.length > 2,
+        });
+      }
+    }
+
     socket.on('conversation:join', (conversationId: string) => {
       socket.join(`conv:${conversationId}`);
     });

@@ -1189,7 +1189,7 @@ export const ChatView: React.FC<Props> = ({
                           flex: 1,
                         }}
                       >
-                        {draftsByConv[c.id]?.trim()
+                        {c.id !== activeConvId && draftsByConv[c.id]?.trim()
                           ? draftsByConv[c.id].trim()
                           : c.lastMessage
                             ? (c.lastMessage.type === 'image' || c.lastMessage.type === 'file') && !c.lastMessage.content
@@ -1201,7 +1201,7 @@ export const ChatView: React.FC<Props> = ({
                                 : c.lastMessage.content
                             : 'No messages yet'}
                       </span>
-                      {draftsByConv[c.id]?.trim() && (
+                      {c.id !== activeConvId && draftsByConv[c.id]?.trim() && (
                         <Edit3
                           size={13}
                           color="var(--text-secondary)"

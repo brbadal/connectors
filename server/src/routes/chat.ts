@@ -498,8 +498,8 @@ router.post('/conversations/:id/messages', async (req: AuthenticatedRequest, res
   const raw = (await db.get<Record<string, unknown>>('SELECT * FROM messages WHERE id = ?', id))!;
   const hydrated = await hydrateMessage(raw);
 
-  const members = await db.all<{ user_id: string }>(
-    'SELECT user_id FROM conversation_members WHERE conversation_id = ?',
+  const members = await db.all<{ user_id: string; is_hidden: number }>(
+    'SELECT user_id, is_hidden FROM conversation_members WHERE conversation_id = ?',
     convId
   );
 
@@ -509,6 +509,7 @@ router.post('/conversations/:id/messages', async (req: AuthenticatedRequest, res
   const io = req.app.get('io');
   if (io) {
     for (const m of members) {
+      if (m.is_hidden) continue;
       io.to(`user:${m.user_id}`).emit('message:new', hydrated);
 
       if (m.user_id !== req.userId && msgText.includes('@')) {

@@ -1346,7 +1346,10 @@ export const ChatView: React.FC<Props> = ({
                       type="button"
                       className="menu-item menu-item--danger"
                       onClick={async () => {
-                        await api.updateConversation(c.id, { is_hidden: true });
+                        await api.updateConversation(
+                          c.id,
+                          c.type === 'group' ? { removeMemberId: currentUser.id } : { is_hidden: true }
+                        );
                         onRefreshConversations();
                         setConvMenuId(null);
                       }}

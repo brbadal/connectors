@@ -1981,6 +1981,8 @@ export const ChatView: React.FC<Props> = ({
                                   ? UserMinus
                                   : lower.includes('added')
                                   ? UserPlus
+                                  : lower.includes('group icon')
+                                  ? Camera
                                   : lower.includes('renamed')
                                   ? Edit3
                                   : lower.includes('video')

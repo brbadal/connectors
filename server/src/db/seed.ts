@@ -1,9 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, uploadRoot } from './database.js';
+import { db, isPostgres, uploadRoot } from './database.js';
 import { hashPassword } from '../utils/auth.js';
 
 export async function seedDatabase(): Promise<void> {
+  // On production PostgreSQL (Neon), keep only real user accounts — remove demo seed accounts
+  if (isPostgres) {
+    await db.run("DELETE FROM users WHERE email LIKE '%@connectors.io' AND id IN ('u-alex', 'u-maya', 'u-marcus', 'u-elena', 'u-priya')");
+    return;
+  }
+
   const existing = await db.get<{ count: number | string }>('SELECT COUNT(*) as count FROM users');
   if (Number(existing?.count || 0) > 0) return;
 

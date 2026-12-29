@@ -9,7 +9,15 @@ interface AuthedSocket extends Socket {
 
 const activeCalls = new Map<
   string,
-  { id: string; callerId: string; participants: string[]; type: 'audio' | 'video'; startedAt: number; answered: boolean }
+  {
+    id: string;
+    callerId: string;
+    participants: string[];
+    joinedUserIds: Set<string>;
+    type: 'audio' | 'video';
+    startedAt: number;
+    answered: boolean;
+  }
 >();
 
 async function postCallSystemMessage(io: Server, userA: string, userB: string, text: string) {
@@ -137,6 +145,7 @@ export function setupSocket(io: Server): void {
           id: callId,
           callerId: userId,
           participants: [userId, ...targetUserIds],
+          joinedUserIds: new Set([userId]),
           type,
           startedAt: Date.now(),
           answered: false,
@@ -157,7 +166,10 @@ export function setupSocket(io: Server): void {
 
     socket.on('call:accept', ({ callId }: { callId: string }) => {
       const info = activeCalls.get(callId);
-      if (info) info.answered = true;
+      if (info) {
+        info.answered = true;
+        info.joinedUserIds.add(userId);
+      }
       socket.join(`call:${callId}`);
       socket.to(`call:${callId}`).emit('call:accepted', { callId, userId });
     });
@@ -180,12 +192,17 @@ export function setupSocket(io: Server): void {
         if (info && !info.participants.includes(targetUserId)) {
           info.participants.push(targetUserId);
         }
-        const caller = await db.get('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId);
+        const caller = (await db.get<{ name?: string }>('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId)) || {};
         io.to(`user:${targetUserId}`).emit('call:incoming', {
           callId,
           caller,
           type: type || info?.type || 'audio',
           isGroup: Boolean(isGroup ?? true),
+        });
+        io.to(`call:${callId}`).emit('call:invited', {
+          callId,
+          targetUserId,
+          invitedByName: caller.name || 'Participant',
         });
       }
     );
@@ -196,6 +213,16 @@ export function setupSocket(io: Server): void {
       const now = new Date().toISOString();
 
       if (info) {
+        // If this is an ongoing group call with 2+ other people still in it, only notify of this user's decline
+        if (info.answered && info.joinedUserIds.size >= 2) {
+          io.to(`call:${callId}`).emit('call:participant-declined', {
+            callId,
+            userId,
+            rejectorName: rejector?.name || 'User',
+          });
+          return;
+        }
+
         await db.run(
           `INSERT INTO calls (id, caller_id, participants, type, is_group, status, started_at, ended_at, duration_seconds)
            VALUES (?, ?, ?, ?, ?, 'declined', ?, ?, 0)
@@ -250,7 +277,21 @@ export function setupSocket(io: Server): void {
     socket.on('call:end', async ({ callId }: { callId: string }) => {
       const info = activeCalls.get(callId);
       const ender = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
+      socket.leave(`call:${callId}`);
+
       if (info) {
+        info.joinedUserIds.delete(userId);
+
+        // If 2+ participants are still active in a group call, keep the call alive for them!
+        if (info.answered && info.joinedUserIds.size >= 2) {
+          io.to(`call:${callId}`).emit('call:participant-left', {
+            callId,
+            userId,
+            userName: ender?.name || 'Participant',
+          });
+          return;
+        }
+
         const duration = info.answered ? Math.max(1, Math.round((Date.now() - info.startedAt) / 1000)) : 0;
         const status = info.answered ? 'ended' : 'missed';
         const now = new Date().toISOString();

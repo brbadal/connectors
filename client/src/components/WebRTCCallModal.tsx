@@ -77,6 +77,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -202,10 +203,37 @@ export const WebRTCCallModal: React.FC<Props> = ({
       sock.emit('meeting:join', { meetingCode: session.meetingCode || session.callId });
 
       const onAccepted = async ({ userId }: { userId: string }) => {
+        setInvitedIds((prev) => prev.filter((id) => id !== userId));
         const pc = createPeerConnection(userId, stream);
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         sock.emit('webrtc:offer', { callId: session.callId, targetUserId: userId, offer });
+      };
+
+      const onInvited = ({ callId, targetUserId }: { callId?: string; targetUserId: string }) => {
+        if (callId && callId !== session.callId) return;
+        setInvitedIds((prev) => (prev.includes(targetUserId) ? prev : [...prev, targetUserId]));
+      };
+
+      const onParticipantLeft = ({ callId, userId }: { callId?: string; userId: string }) => {
+        if (callId && callId !== session.callId) return;
+        const pc = peersRef.current.get(userId);
+        if (pc) {
+          pc.close();
+          peersRef.current.delete(userId);
+        }
+        setRemotePeers((prev) => {
+          const next = { ...prev };
+          delete next[userId];
+          return next;
+        });
+        setInvitedIds((prev) => prev.filter((id) => id !== userId));
+        setExpandedTileId((cur) => (cur === userId ? null : cur));
+      };
+
+      const onParticipantDeclined = ({ callId, userId }: { callId?: string; userId: string }) => {
+        if (callId && callId !== session.callId) return;
+        setInvitedIds((prev) => prev.filter((id) => id !== userId));
       };
 
       // Send offers to any peers who accepted while we were on the outgoing ring screen
@@ -265,6 +293,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
       };
 
       sock.on('call:accepted', onAccepted);
+      sock.on('call:invited', onInvited);
+      sock.on('call:participant-left', onParticipantLeft);
+      sock.on('call:participant-declined', onParticipantDeclined);
       sock.on('webrtc:offer', onOffer);
       sock.on('webrtc:answer', onAnswer);
       sock.on('webrtc:ice-candidate', onIce);
@@ -277,6 +308,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
       return () => {
         sock.off('call:accepted', onAccepted);
+        sock.off('call:invited', onInvited);
+        sock.off('call:participant-left', onParticipantLeft);
+        sock.off('call:participant-declined', onParticipantDeclined);
         sock.off('webrtc:offer', onOffer);
         sock.off('webrtc:answer', onAnswer);
         sock.off('webrtc:ice-candidate', onIce);
@@ -299,6 +333,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
   const cleanupMedia = () => {
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    localStreamRef.current = null;
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
     peersRef.current.forEach((pc) => pc.close());
     peersRef.current.clear();
   };
@@ -320,6 +357,8 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const toggleScreenShare = async () => {
     const sock = getSocket();
     if (screenSharing) {
+      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
       const stream = await acquireLocalMedia(!camOff);
       const vTrack = stream.getVideoTracks()[0];
       peersRef.current.forEach((pc) => {
@@ -333,6 +372,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      screenStreamRef.current = displayStream;
       const screenTrack = displayStream.getVideoTracks()[0];
       if (localVideoRef.current) localVideoRef.current.srcObject = displayStream;
 
@@ -871,7 +911,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
                                   setInvitedIds((prev) => [...prev, u.id]);
                                 }}
                               >
-                                {isInvited ? <><Check size={12} /> Invited</> : 'Add'}
+                                {isInvited ? <><Check size={12} /> Ringing...</> : 'Add'}
                               </button>
                             </div>
                           );

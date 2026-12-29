@@ -243,9 +243,25 @@ export function setupSocket(io: Server): void {
           info.participants.push(targetUserId);
         }
 
-        // Auto-create a group conversation when a 3rd+ participant is invited into a call
+        // Auto-create (or reuse) a group conversation when a 3rd+ participant is invited into a call
         if (info && info.participants.length >= 3) {
           const now = new Date().toISOString();
+          if (!info.groupConvId) {
+            const candidateConvs = await db.all<{ id: string }>(
+              "SELECT id FROM conversations WHERE type = 'group'"
+            );
+            const targetKey = [...info.participants].sort().join(',');
+            for (const c of candidateConvs) {
+              const mems = await db.all<{ user_id: string }>(
+                'SELECT user_id FROM conversation_members WHERE conversation_id = ?',
+                c.id
+              );
+              if ([...mems.map((m) => m.user_id)].sort().join(',') === targetKey) {
+                info.groupConvId = c.id;
+                break;
+              }
+            }
+          }
           if (!info.groupConvId) {
             const convId = `conv-${uuid().slice(0, 8)}`;
             const memberNames: string[] = [];

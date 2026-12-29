@@ -144,7 +144,20 @@ export const ChatView: React.FC<Props> = ({
   const [profileModalUser, setProfileModalUser] = useState<User | null>(null);
   const [profileTab, setProfileTab] = useState<'overview' | 'contact'>('overview');
   const [messages, setMessages] = useState<Message[]>([]);
-  const [text, setText] = useState('');
+  const [draftsByConv, setDraftsByConv] = useState<Record<string, string>>({});
+  const text = activeConvId ? draftsByConv[activeConvId] || '' : '';
+  const setText = (next: string | ((prev: string) => string)) => {
+    if (!activeConvId) return;
+    setDraftsByConv((prev) => {
+      const current = prev[activeConvId] || '';
+      const resolved = typeof next === 'function' ? next(current) : next;
+      if (!resolved) {
+        const { [activeConvId]: _removed, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [activeConvId]: resolved };
+    });
+  };
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');

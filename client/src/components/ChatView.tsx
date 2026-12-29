@@ -1178,14 +1178,37 @@ export const ChatView: React.FC<Props> = ({
                     setHeaderTab('chat');
                   }}
                 >
-                  <Avatar
-                    name={title}
-                    color={c.type === 'dm' ? other?.avatar_color || c.avatar_color : c.avatar_color}
-                    avatarUrl={c.type === 'dm' ? other?.avatar_url : c.avatar_url}
-                    size={40}
-                    status={c.type === 'dm' ? other?.status : undefined}
-                    showPresence={c.type === 'dm'}
-                  />
+                  <div style={{ position: 'relative', flexShrink: 0 }}>
+                    <Avatar
+                      name={title}
+                      color={c.type === 'dm' ? other?.avatar_color || c.avatar_color : c.avatar_color}
+                      avatarUrl={c.type === 'dm' ? other?.avatar_url : c.avatar_url}
+                      size={40}
+                      status={c.type === 'dm' ? other?.status : undefined}
+                      showPresence={c.type === 'dm'}
+                    />
+                    {c.muted && (
+                      <span
+                        title="Muted"
+                        style={{
+                          position: 'absolute',
+                          top: -2,
+                          right: -2,
+                          width: 16,
+                          height: 16,
+                          borderRadius: '50%',
+                          background: 'var(--bg-surface)',
+                          border: '1.5px solid var(--border-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        <BellOff size={10} color="var(--text-muted)" />
+                      </span>
+                    )}
+                  </div>
                   <div style={{ flex: 1, minWidth: 0, paddingRight: 24 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
                       <span style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1193,11 +1216,6 @@ export const ChatView: React.FC<Props> = ({
                         {title}
                       </span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-                        {c.muted && (
-                          <span title="Muted" style={{ display: 'inline-flex' }}>
-                            <BellOff size={12} color="var(--text-muted)" />
-                          </span>
-                        )}
                         {c.request_status === 'pending' ? (
                           <span className="badge" style={{ background: 'var(--warning)', color: '#fff', fontSize: 10 }}>
                             Request

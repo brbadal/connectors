@@ -2285,9 +2285,8 @@ export const ChatView: React.FC<Props> = ({
                                     ? 'rgba(245, 158, 11, 0.08)'
                                     : 'var(--bg-surface)',
                               color: isEditingThis ? 'var(--text-primary)' : mine ? 'var(--msg-mine-text)' : 'var(--text-primary)',
-                              border: msg.is_pinned
-                                ? '1.5px solid #F59E0B'
-                                : undefined,
+                              borderWidth: msg.is_pinned ? '1.5px' : '1px',
+                              borderStyle: 'solid',
                               borderColor: msg.is_pinned
                                 ? '#F59E0B'
                                 : isEditingThis
@@ -2295,7 +2294,14 @@ export const ChatView: React.FC<Props> = ({
                                   : mine
                                     ? 'var(--msg-mine-border)'
                                     : 'var(--border-subtle)',
-                              borderBottom: isEditingThis ? '2px solid var(--brand-primary)' : undefined,
+                              borderBottomWidth: isEditingThis ? '2px' : msg.is_pinned ? '1.5px' : '1px',
+                              borderBottomColor: isEditingThis
+                                ? 'var(--brand-primary)'
+                                : msg.is_pinned
+                                  ? '#F59E0B'
+                                  : mine
+                                    ? 'var(--msg-mine-border)'
+                                    : 'var(--border-subtle)',
                               borderRadius: isEditingThis ? 10 : 14,
                               width: isEditingThis ? '100%' : undefined,
                             }}

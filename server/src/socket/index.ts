@@ -162,6 +162,34 @@ export function setupSocket(io: Server): void {
       socket.to(`call:${callId}`).emit('call:accepted', { callId, userId });
     });
 
+    socket.on(
+      'call:invite',
+      async ({
+        callId,
+        targetUserId,
+        type,
+        isGroup,
+      }: {
+        callId: string;
+        targetUserId: string;
+        type?: 'audio' | 'video';
+        isGroup?: boolean;
+      }) => {
+        if (!targetUserId) return;
+        const info = activeCalls.get(callId);
+        if (info && !info.participants.includes(targetUserId)) {
+          info.participants.push(targetUserId);
+        }
+        const caller = await db.get('SELECT id, name, avatar_color, avatar_url, title FROM users WHERE id = ?', userId);
+        io.to(`user:${targetUserId}`).emit('call:incoming', {
+          callId,
+          caller,
+          type: type || info?.type || 'audio',
+          isGroup: Boolean(isGroup ?? true),
+        });
+      }
+    );
+
     socket.on('call:reject', async ({ callId, callerId }: { callId: string; callerId?: string }) => {
       const info = activeCalls.get(callId);
       const rejector = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);

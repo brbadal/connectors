@@ -18,6 +18,8 @@ import {
   VolumeX,
   PhoneIncoming,
   Send,
+  UserPlus,
+  Check,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { getSocket } from '../services/socket';
@@ -69,6 +71,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [remotePeers, setRemotePeers] = useState<Record<string, MediaStream>>({});
   const [aiNotes, setAiNotes] = useState('');
   const [elapsed, setElapsed] = useState(0);
+  const [expandedTileId, setExpandedTileId] = useState<string | null>(null);
+  const [inviteSearch, setInviteSearch] = useState('');
+  const [invitedIds, setInvitedIds] = useState<string[]>([]);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -194,9 +199,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
       const stream = await acquireLocalMedia(session.type === 'video');
       if (!mounted) return;
 
-      if (session.meetingCode) {
-        sock.emit('meeting:join', { meetingCode: session.meetingCode });
-      }
+      sock.emit('meeting:join', { meetingCode: session.meetingCode || session.callId });
 
       const onAccepted = async ({ userId }: { userId: string }) => {
         const pc = createPeerConnection(userId, stream);
@@ -409,9 +412,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
   };
 
   const handleEndCall = () => {
-    if (session.meetingCode) {
-      getSocket()?.emit('meeting:leave', { meetingCode: session.meetingCode });
-    } else {
+    const roomCode = session.meetingCode || session.callId;
+    getSocket()?.emit('meeting:leave', { meetingCode: roomCode });
+    if (!session.meetingCode) {
       getSocket()?.emit('call:end', { callId: session.callId });
     }
     cleanupMedia();
@@ -590,7 +593,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
               padding: 18,
               display: 'grid',
               gridTemplateColumns:
-                viewMode === 'speaker' || remoteEntries.length === 0
+                expandedTileId || viewMode === 'speaker' || remoteEntries.length === 0
                   ? '1fr'
                   : 'repeat(auto-fit, minmax(280px, 1fr))',
               gap: 14,
@@ -600,12 +603,13 @@ export const WebRTCCallModal: React.FC<Props> = ({
             }}
           >
             {/* Local Video Tile */}
+            {(!expandedTileId || expandedTileId === 'local') && (
             <div
               style={{
                 width: '100%',
                 height: '100%',
-                minHeight: 240,
-                maxHeight: 460,
+                minHeight: expandedTileId === 'local' ? 420 : 240,
+                maxHeight: expandedTileId === 'local' ? '100%' : 460,
                 background: '#1E293B',
                 borderRadius: 14,
                 overflow: 'hidden',
@@ -615,12 +619,34 @@ export const WebRTCCallModal: React.FC<Props> = ({
                 justifyContent: 'center',
               }}
             >
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setExpandedTileId((cur) => (cur === 'local' ? null : 'local'))}
+                title={expandedTileId === 'local' ? 'Restore grid view' : 'Expand screen'}
+                style={{
+                  position: 'absolute',
+                  top: 10,
+                  right: 10,
+                  zIndex: 5,
+                  background: 'rgba(15, 23, 42, 0.72)',
+                  color: '#fff',
+                  padding: '6px 8px',
+                }}
+              >
+                {expandedTileId === 'local' ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
               <video
                 ref={localVideoRef}
                 autoPlay
                 muted
                 playsInline
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: camOff && !screenSharing ? 'none' : 'block' }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: expandedTileId === 'local' || screenSharing ? 'contain' : 'cover',
+                  display: camOff && !screenSharing ? 'none' : 'block',
+                }}
               />
               {camOff && !screenSharing && <Avatar name={currentUser.name} color={currentUser.avatar_color} size={76} />}
               <div
@@ -638,19 +664,23 @@ export const WebRTCCallModal: React.FC<Props> = ({
                 {currentUser.name} (You) {micMuted ? '• Muted' : ''}
               </div>
             </div>
+            )}
 
             {/* Remote Peer Video / Audio Tiles */}
-            {remoteEntries.map(([uid, stream]) => {
+            {remoteEntries
+              .filter(([uid]) => !expandedTileId || expandedTileId === uid)
+              .map(([uid, stream]) => {
               const peerUser = allUsers.find((u) => u.id === uid);
               const hasRemoteVideo = stream.getVideoTracks().some((t) => t.enabled && t.readyState === 'live');
+              const isExpanded = expandedTileId === uid;
               return (
                 <div
                   key={uid}
                   style={{
                     width: '100%',
                     height: '100%',
-                    minHeight: 240,
-                    maxHeight: 460,
+                    minHeight: isExpanded ? 420 : 240,
+                    maxHeight: isExpanded ? '100%' : 460,
                     background: '#1E293B',
                     borderRadius: 14,
                     overflow: 'hidden',
@@ -660,6 +690,23 @@ export const WebRTCCallModal: React.FC<Props> = ({
                     justifyContent: 'center',
                   }}
                 >
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setExpandedTileId((cur) => (cur === uid ? null : uid))}
+                    title={isExpanded ? 'Restore grid view' : 'Expand screen'}
+                    style={{
+                      position: 'absolute',
+                      top: 10,
+                      right: 10,
+                      zIndex: 5,
+                      background: 'rgba(15, 23, 42, 0.72)',
+                      color: '#fff',
+                      padding: '6px 8px',
+                    }}
+                  >
+                    {isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                  </button>
                   <video
                     autoPlay
                     playsInline
@@ -673,7 +720,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
                     style={{
                       width: '100%',
                       height: '100%',
-                      objectFit: 'cover',
+                      objectFit: isExpanded ? 'contain' : 'cover',
                       display: hasRemoteVideo ? 'block' : 'none',
                     }}
                   />
@@ -755,7 +802,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
               )}
 
               {sidePanel === 'participants' && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
                     <Avatar name={currentUser.name} color={currentUser.avatar_color} size={30} />
                     <span>{currentUser.name} (Host)</span>
@@ -768,13 +815,69 @@ export const WebRTCCallModal: React.FC<Props> = ({
                         <button
                           className="btn btn-sm"
                           style={{ background: 'rgba(255,255,255,0.1)', color: '#fff' }}
-                          onClick={() => getSocket()?.emit('meeting:mute-participant', { meetingCode: session.meetingCode, targetUserId: uid })}
+                          onClick={() => getSocket()?.emit('meeting:mute-participant', { meetingCode: session.meetingCode || session.callId, targetUserId: uid })}
                         >
                           Mute
                         </button>
                       </div>
                     );
                   })}
+
+                  <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 10, marginTop: 4, display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minHeight: 0 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <UserPlus size={13} /> Add people to call
+                    </div>
+                    <input
+                      className="input"
+                      placeholder="Search people..."
+                      value={inviteSearch}
+                      onChange={(e) => setInviteSearch(e.target.value)}
+                      style={{ background: '#1E293B', borderColor: '#334155', color: '#fff', padding: '6px 10px', fontSize: 12.5 }}
+                    />
+                    <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {allUsers
+                        .filter(
+                          (u) =>
+                            u.id !== currentUser.id &&
+                            !remotePeers[u.id] &&
+                            (u.name.toLowerCase().includes(inviteSearch.toLowerCase()) ||
+                              u.email.toLowerCase().includes(inviteSearch.toLowerCase()))
+                        )
+                        .map((u) => {
+                          const isInvited = invitedIds.includes(u.id);
+                          return (
+                            <div key={u.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 13 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                                <Avatar name={u.name} color={u.avatar_color} size={26} />
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={isInvited}
+                                style={{
+                                  background: isInvited ? 'rgba(16,185,129,0.2)' : '#2B6CB0',
+                                  color: '#fff',
+                                  padding: '4px 8px',
+                                  fontSize: 11.5,
+                                }}
+                                onClick={() => {
+                                  getSocket()?.emit('call:invite', {
+                                    callId: session.callId,
+                                    targetUserId: u.id,
+                                    type: session.type,
+                                    isGroup: true,
+                                  });
+                                  setInvitedIds((prev) => [...prev, u.id]);
+                                }}
+                              >
+                                {isInvited ? <><Check size={12} /> Invited</> : 'Add'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  </div>
                 </div>
               )}
 

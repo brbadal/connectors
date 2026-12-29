@@ -133,6 +133,15 @@ export const ChatView: React.FC<Props> = ({
 }) => {
   const [filter, setFilter] = useState('');
   const [listFilter, setListFilter] = useState<'all' | 'unread' | 'favorites' | 'unmuted'>('all');
+  const [chatPaneWidth, setChatPaneWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('connectors_chat_pane_width'));
+      return saved >= 240 && saved <= 520 ? saved : 310;
+    } catch {
+      return 310;
+    }
+  });
+  const [resizingPane, setResizingPane] = useState(false);
   const [convMenuId, setConvMenuId] = useState<string | null>(null);
   const [showPeoplePopover, setShowPeoplePopover] = useState(false);
   const [showAddPeopleModal, setShowAddPeopleModal] = useState(false);
@@ -1080,8 +1089,17 @@ export const ChatView: React.FC<Props> = ({
 
   return (
     <div className="workspace-body">
-      {/* Middle Pane: Conversations */}
-      <div className="middle-pane">
+      {/* Middle Pane: Conversations (Draggable Width) */}
+      <div
+        className="middle-pane"
+        style={{
+          width: chatPaneWidth,
+          minWidth: 240,
+          maxWidth: 520,
+          position: 'relative',
+          flexShrink: 0,
+        }}
+      >
         <div className="pane-header">
           <h2>Chats</h2>
           <button className="btn btn-primary btn-sm" onClick={onOpenNewChat}>
@@ -1328,6 +1346,54 @@ export const ChatView: React.FC<Props> = ({
             );
           })}
         </div>
+
+        {/* Right-edge Resize Handle for Chat List */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          title="Drag to resize chat list"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            const startX = e.clientX;
+            const startWidth = chatPaneWidth;
+            setResizingPane(true);
+            const onMove = (moveEvent: MouseEvent) => {
+              const next = Math.min(520, Math.max(240, startWidth + (moveEvent.clientX - startX)));
+              setChatPaneWidth(next);
+            };
+            const onUp = (upEvent: MouseEvent) => {
+              const finalW = Math.min(520, Math.max(240, startWidth + (upEvent.clientX - startX)));
+              setResizingPane(false);
+              try {
+                localStorage.setItem('connectors_chat_pane_width', String(finalW));
+              } catch {
+                // ignore storage quota
+              }
+              window.removeEventListener('mousemove', onMove);
+              window.removeEventListener('mouseup', onUp);
+            };
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+          }}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: -3,
+            bottom: 0,
+            width: 6,
+            cursor: 'col-resize',
+            zIndex: 25,
+            background: resizingPane ? 'var(--brand-primary)' : 'transparent',
+            opacity: resizingPane ? 0.55 : 1,
+            transition: 'background 0.15s ease',
+          }}
+          onMouseEnter={(e) => {
+            if (!resizingPane) e.currentTarget.style.background = 'rgba(43, 108, 176, 0.25)';
+          }}
+          onMouseLeave={(e) => {
+            if (!resizingPane) e.currentTarget.style.background = 'transparent';
+          }}
+        />
       </div>
 
       {/* Main Chat Pane */}

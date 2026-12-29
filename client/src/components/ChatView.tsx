@@ -1191,19 +1191,25 @@ export const ChatView: React.FC<Props> = ({
                       <span style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {c.is_favorite ? '★ ' : ''}
                         {title}
-                        {c.muted ? ' 🔕' : ''}
                       </span>
-                      {c.request_status === 'pending' ? (
-                        <span className="badge" style={{ background: 'var(--warning)', color: '#fff', fontSize: 10 }}>
-                          Request
-                        </span>
-                      ) : (
-                        c.unread_count > 0 && (
-                          <span className="badge" style={c.muted ? { background: '#94A3B8' } : undefined}>
-                            {c.unread_count}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                        {c.muted && (
+                          <span title="Muted" style={{ display: 'inline-flex' }}>
+                            <BellOff size={12} color="var(--text-muted)" />
                           </span>
-                        )
-                      )}
+                        )}
+                        {c.request_status === 'pending' ? (
+                          <span className="badge" style={{ background: 'var(--warning)', color: '#fff', fontSize: 10 }}>
+                            Request
+                          </span>
+                        ) : (
+                          c.unread_count > 0 && (
+                            <span className="badge" style={c.muted ? { background: '#94A3B8' } : undefined}>
+                              {c.unread_count}
+                            </span>
+                          )
+                        )}
+                      </div>
                     </div>
                     <div
                       style={{

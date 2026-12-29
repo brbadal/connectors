@@ -254,7 +254,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
       const onAnswer = async ({ fromUserId, answer }: { fromUserId: string; answer: RTCSessionDescriptionInit }) => {
         const pc = peersRef.current.get(fromUserId);
-        if (pc) await pc.setRemoteDescription(new RTCSessionDescription(answer));
+        if (pc && pc.signalingState === 'have-local-offer') {
+          await pc.setRemoteDescription(new RTCSessionDescription(answer)).catch(() => {});
+        }
       };
 
       const onIce = async ({ fromUserId, candidate }: { fromUserId: string; candidate: RTCIceCandidateInit }) => {

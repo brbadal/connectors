@@ -486,8 +486,9 @@ export function setupSocket(io: Server): void {
           }
         }
         activeCalls.delete(callId);
+      } else {
+        io.to(`call:${callId}`).emit('call:ended', { callId, endedBy: userId, endedByName: ender?.name || 'User' });
       }
-      io.to(`call:${callId}`).emit('call:ended', { callId, endedBy: userId, endedByName: ender?.name || 'User' });
       socket.leave(`call:${callId}`);
     });
 

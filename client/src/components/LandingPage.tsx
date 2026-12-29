@@ -170,7 +170,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
               More ways to{' '}
               <span
                 style={{
-                  color: '#4F46E5',
+                  color: '#0F766E',
                 }}
               >
                 connect, meet, and ship
@@ -248,7 +248,7 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
                 {[
-                  { name: 'Alex Rivera', role: 'Product Lead', color: '#4F46E5', initials: 'AR', speaking: true },
+                  { name: 'Alex Rivera', role: 'Product Lead', color: '#0F766E', initials: 'AR', speaking: true },
                   { name: 'Maya Lin', role: 'Design Engineer', color: '#06B6D4', initials: 'ML', speaking: false },
                 ].map((p) => (
                   <div

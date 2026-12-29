@@ -361,7 +361,7 @@ export const ChatView: React.FC<Props> = ({
       ? [
           ...activeConv.members.filter((m) => m.id !== currentUser.id),
           ...(activeConv.type === 'group'
-            ? [{ id: 'everyone', name: 'everyone', avatar_color: '#4F46E5', title: 'Notify all members', status: 'online' as const }]
+            ? [{ id: 'everyone', name: 'everyone', avatar_color: '#0F766E', title: 'Notify all members', status: 'online' as const }]
             : []),
         ].filter((u) => u.name.toLowerCase().includes(mentionQuery))
       : [];
@@ -649,7 +649,7 @@ export const ChatView: React.FC<Props> = ({
         id: u.id,
         name: u.name,
         email: u.email || `${u.name.toLowerCase().replace(/\s+/g, '.')}@connectors.io`,
-        avatar_color: u.avatar_color || '#4F46E5',
+        avatar_color: u.avatar_color || '#0F766E',
         title: u.title || 'Team Member',
         department: u.department || 'Workspace',
         status: u.status || 'online',

@@ -145,7 +145,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
         canvas.height = 360;
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.fillStyle = '#1E1B4B';
+          ctx.fillStyle = '#0F172A';
           ctx.fillRect(0, 0, 640, 360);
         }
         const fallback = canvas.captureStream(1);
@@ -835,7 +835,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
           <button
             className="btn"
-            style={{ background: sidePanel === 'chat' ? '#4F46E5' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            style={{ background: sidePanel === 'chat' ? '#0F766E' : 'rgba(255,255,255,0.12)', color: '#fff' }}
             onClick={() => setSidePanel((p) => (p === 'chat' ? 'none' : 'chat'))}
           >
             <MessageSquare size={17} />
@@ -843,7 +843,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
           <button
             className="btn"
-            style={{ background: sidePanel === 'participants' ? '#4F46E5' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            style={{ background: sidePanel === 'participants' ? '#0F766E' : 'rgba(255,255,255,0.12)', color: '#fff' }}
             onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
           >
             <Users size={17} />
@@ -852,7 +852,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
           <button
             className="btn"
-            style={{ background: sidePanel === 'ai' ? '#4F46E5' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            style={{ background: sidePanel === 'ai' ? '#0F766E' : 'rgba(255,255,255,0.12)', color: '#fff' }}
             onClick={generateMeetingNotes}
           >
             <Sparkles size={17} /> AI Notes

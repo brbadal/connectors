@@ -119,7 +119,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
       {/* Left Brand Hero */}
       <div
         style={{
-          background: '#1E1B4B',
+          background: '#0F172A',
           color: '#FFFFFF',
           padding: '48px 52px',
           display: 'flex',

@@ -2104,7 +2104,7 @@ export const ChatView: React.FC<Props> = ({
                             title="View profile"
                             style={{ cursor: 'pointer' }}
                           >
-                            <Avatar name={msg.sender.name} color={msg.sender.avatar_color} size={30} />
+                            <Avatar name={msg.sender.name} color={msg.sender.avatar_color} avatarUrl={msg.sender.avatar_url} size={30} />
                           </button>
                         )}
 
@@ -3012,7 +3012,7 @@ export const ChatView: React.FC<Props> = ({
                           style={{ padding: '7px 10px' }}
                           onClick={() => insertMention(u.name)}
                         >
-                          <Avatar name={u.name} color={u.avatar_color} size={28} status={u.status} showPresence={u.id !== 'everyone'} />
+                          <Avatar name={u.name} color={u.avatar_color} avatarUrl={'avatar_url' in u ? u.avatar_url : undefined} size={28} status={u.status} showPresence={u.id !== 'everyone'} />
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ fontSize: 13.5, fontWeight: 600 }}>{u.name}</div>
                             {u.title && <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{u.title}</div>}
@@ -3924,7 +3924,7 @@ export const ChatView: React.FC<Props> = ({
                           setAddPeopleIds((prev) => (prev.includes(u.id) ? prev.filter((x) => x !== u.id) : [...prev, u.id]))
                         }
                       >
-                        <Avatar name={u.name} color={u.avatar_color} size={32} status={u.status} showPresence />
+                        <Avatar name={u.name} color={u.avatar_color} avatarUrl={u.avatar_url} size={32} status={u.status} showPresence />
                         <div style={{ flex: 1 }}>
                           <div style={{ fontWeight: 600, fontSize: 13.5 }}>{u.name}</div>
                           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>

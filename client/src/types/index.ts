@@ -64,6 +64,7 @@ export interface Message {
     id: string;
     name: string;
     avatar_color: string;
+    avatar_url?: string;
     title?: string;
     status?: PresenceStatus;
   };

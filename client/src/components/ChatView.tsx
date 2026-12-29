@@ -100,12 +100,24 @@ const MORE_REACTION_EMOJIS = [
 ];
 const ALL_EMOJIS = MORE_REACTION_EMOJIS;
 const GIFS = [
-  { title: 'Celebrate', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
-  { title: 'Thumbs Up', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
-  { title: 'High Five', url: 'https://media.giphy.com/media/bp0fLZr8kFz4Q/giphy.gif' },
-  { title: 'Mind Blown', url: 'https://media.giphy.com/media/xT0xeJpnrWC4XWblEk/giphy.gif' },
-  { title: 'Coffee', url: 'https://media.giphy.com/media/3o6ZtpRoYe9wbyfcBi/giphy.gif' },
-  { title: 'Ship It', url: 'https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif' },
+  { title: 'Celebrate', tags: 'party happy yay', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
+  { title: 'Thumbs Up', tags: 'ok yes good approve', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
+  { title: 'High Five', tags: 'teamwork congrats nice', url: 'https://media.giphy.com/media/bp0fLZr8kFz4Q/giphy.gif' },
+  { title: 'Mind Blown', tags: 'wow amazing shocked', url: 'https://media.giphy.com/media/xT0xeJpnrWC4XWblEk/giphy.gif' },
+  { title: 'Coffee', tags: 'morning break tired', url: 'https://media.giphy.com/media/3o6ZtpRoYe9wbyfcBi/giphy.gif' },
+  { title: 'Ship It', tags: 'launch deploy rocket', url: 'https://media.giphy.com/media/13HgwGsXF0aiGY/giphy.gif' },
+  { title: 'Applause', tags: 'clap bravo awesome', url: 'https://media.giphy.com/media/7rj2ZgttvgomY/giphy.gif' },
+  { title: 'Thank You', tags: 'thanks appreciate grateful', url: 'https://media.giphy.com/media/3oEdva9BUHPIs2SkGk/giphy.gif' },
+  { title: 'Yes!', tags: 'win success excited', url: 'https://media.giphy.com/media/nXxOjZrbnbRxS/giphy.gif' },
+  { title: 'Laughing', tags: 'lol haha funny', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
+  { title: 'Working Hard', tags: 'coding typing busy', url: 'https://media.giphy.com/media/JIX9t2j0ZTN9S/giphy.gif' },
+  { title: 'Good Morning', tags: 'hi hello wave', url: 'https://media.giphy.com/media/3o6ZsYmN5pJeeM0W1q/giphy.gif' },
+  { title: 'Thinking', tags: 'hmm idea check', url: 'https://media.giphy.com/media/a5viI92PAF89q/giphy.gif' },
+  { title: 'Done!', tags: 'finished mic drop', url: 'https://media.giphy.com/media/l0MYEqEzwMWFCg8rm/giphy.gif' },
+  { title: 'Cheers', tags: 'congrats celebrate', url: 'https://media.giphy.com/media/g9582DNuQppxC/giphy.gif' },
+  { title: 'Awesome', tags: 'cool great nice', url: 'https://media.giphy.com/media/3ohzdIuqJoo8QdKlnW/giphy.gif' },
+  { title: 'Facepalm', tags: 'oops bug error', url: 'https://media.giphy.com/media/3xz2BLBOt13X9AgjEA/giphy.gif' },
+  { title: 'Peace Out', tags: 'bye see ya', url: 'https://media.giphy.com/media/42D3CxaINsAFemFuId/giphy.gif' },
 ];
 
 export const ChatView: React.FC<Props> = ({
@@ -2627,10 +2639,36 @@ export const ChatView: React.FC<Props> = ({
                         onChange={(e) => setGifSearch(e.target.value)}
                         style={{ padding: '6px 10px', fontSize: 12.5 }}
                       />
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, maxHeight: 220, overflowY: 'auto' }}>
-                        {GIFS.filter((g) => g.title.toLowerCase().includes(gifSearch.toLowerCase())).map((g) => (
-                          <button key={g.title} type="button" onClick={() => sendGif(g.url, g.title)} title={g.title}>
-                            <img src={g.url} alt={g.title} style={{ width: '100%', height: 76, objectFit: 'cover', borderRadius: 6 }} />
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
+                        {GIFS.filter(
+                          (g) =>
+                            g.title.toLowerCase().includes(gifSearch.toLowerCase()) ||
+                            g.tags.toLowerCase().includes(gifSearch.toLowerCase())
+                        ).map((g) => (
+                          <button
+                            key={g.title}
+                            type="button"
+                            onClick={() => sendGif(g.url, g.title)}
+                            title={g.title}
+                            style={{ position: 'relative', borderRadius: 6, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}
+                          >
+                            <img src={g.url} alt={g.title} style={{ width: '100%', height: 78, objectFit: 'cover', display: 'block' }} />
+                            <span
+                              style={{
+                                position: 'absolute',
+                                bottom: 0,
+                                left: 0,
+                                right: 0,
+                                background: 'rgba(15, 23, 42, 0.72)',
+                                color: '#fff',
+                                fontSize: 11,
+                                fontWeight: 600,
+                                padding: '2px 6px',
+                                textAlign: 'left',
+                              }}
+                            >
+                              {g.title}
+                            </span>
                           </button>
                         ))}
                       </div>

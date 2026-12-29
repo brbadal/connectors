@@ -105,6 +105,8 @@ export const api = {
       muted?: boolean;
       is_hidden?: boolean;
       markUnread?: boolean;
+      avatar_url?: string;
+      avatar_color?: string;
     }
   ) => request(`/chat/conversations/${convId}`, { method: 'PATCH', body: JSON.stringify(data) }),
   respondConversationRequest: (convId: string, action: 'accept' | 'decline' | 'block') =>

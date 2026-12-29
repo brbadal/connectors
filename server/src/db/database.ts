@@ -153,6 +153,7 @@ export async function initSchema(): Promise<void> {
       type TEXT NOT NULL DEFAULT 'dm',
       name TEXT NOT NULL DEFAULT '',
       avatar_color TEXT NOT NULL DEFAULT '#4F46E5',
+      avatar_url TEXT NOT NULL DEFAULT '',
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -303,6 +304,7 @@ export async function initSchema(): Promise<void> {
     "ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'email'",
     "ALTER TABLE conversation_members ADD COLUMN request_status TEXT NOT NULL DEFAULT 'accepted'",
     "ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE conversations ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''",
   ];
   for (const stmt of alterCols) {
     try {

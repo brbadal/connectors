@@ -88,6 +88,7 @@ export interface Conversation {
   type: 'dm' | 'group';
   name: string;
   avatar_color: string;
+  avatar_url?: string;
   unread_count: number;
   muted: boolean;
   is_favorite?: boolean;

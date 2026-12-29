@@ -179,15 +179,18 @@ router.patch('/conversations/:id', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
-  const { name, addMemberIds, removeMemberId, is_favorite, muted, is_hidden, markUnread } = req.body as {
-    name?: string;
-    addMemberIds?: string[];
-    removeMemberId?: string;
-    is_favorite?: boolean;
-    muted?: boolean;
-    is_hidden?: boolean;
-    markUnread?: boolean;
-  };
+  const { name, addMemberIds, removeMemberId, is_favorite, muted, is_hidden, markUnread, avatar_url, avatar_color } =
+    req.body as {
+      name?: string;
+      addMemberIds?: string[];
+      removeMemberId?: string;
+      is_favorite?: boolean;
+      muted?: boolean;
+      is_hidden?: boolean;
+      markUnread?: boolean;
+      avatar_url?: string;
+      avatar_color?: string;
+    };
   const now = new Date().toISOString();
 
   if (is_favorite !== undefined) {
@@ -232,6 +235,19 @@ router.patch('/conversations/:id', async (req: AuthenticatedRequest, res) => {
     systemEvents.push({
       text: `${actorName} renamed the group to "${name.trim()}"`,
       notifTitle: 'Group renamed',
+    });
+  }
+  if (avatar_url !== undefined || avatar_color !== undefined) {
+    await db.run(
+      'UPDATE conversations SET avatar_url = COALESCE(?, avatar_url), avatar_color = COALESCE(?, avatar_color), updated_at = ? WHERE id = ?',
+      avatar_url !== undefined ? avatar_url : null,
+      avatar_color !== undefined ? avatar_color : null,
+      now,
+      convId
+    );
+    systemEvents.push({
+      text: `${actorName} updated the group icon`,
+      notifTitle: 'Group icon updated',
     });
   }
   if (Array.isArray(addMemberIds) && addMemberIds.length > 0) {

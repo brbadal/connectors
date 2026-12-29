@@ -64,6 +64,7 @@ import {
   ALargeSmall,
   Link2,
   ArrowDown,
+  Camera,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { EmojiPickerPopover } from './EmojiPickerPopover';
@@ -147,6 +148,8 @@ export const ChatView: React.FC<Props> = ({
   const [convMenuId, setConvMenuId] = useState<string | null>(null);
   const [showPeoplePopover, setShowPeoplePopover] = useState(false);
   const [showAddPeopleModal, setShowAddPeopleModal] = useState(false);
+  const [showGroupInfoModal, setShowGroupInfoModal] = useState(false);
+  const groupPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [addPeopleIds, setAddPeopleIds] = useState<string[]>([]);
   const [addPeopleSearch, setAddPeopleSearch] = useState('');
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -1174,6 +1177,7 @@ export const ChatView: React.FC<Props> = ({
                   <Avatar
                     name={title}
                     color={c.type === 'dm' ? other?.avatar_color || c.avatar_color : c.avatar_color}
+                    avatarUrl={c.type === 'dm' ? other?.avatar_url : c.avatar_url}
                     size={40}
                     status={c.type === 'dm' ? other?.status : undefined}
                     showPresence={c.type === 'dm'}
@@ -1454,15 +1458,20 @@ export const ChatView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const other = getOtherMember(activeConv);
-                    if (other) openUserProfile(other);
+                    if (activeConv.type === 'group') {
+                      setShowGroupInfoModal(true);
+                    } else {
+                      const other = getOtherMember(activeConv);
+                      if (other) openUserProfile(other);
+                    }
                   }}
                   style={{ cursor: 'pointer' }}
-                  title="View profile"
+                  title={activeConv.type === 'group' ? 'Group info & icon' : 'View profile'}
                 >
                   <Avatar
                     name={getConvTitle(activeConv)}
                     color={activeConv.type === 'dm' ? getOtherMember(activeConv)?.avatar_color : activeConv.avatar_color}
+                    avatarUrl={activeConv.type === 'dm' ? getOtherMember(activeConv)?.avatar_url : activeConv.avatar_url}
                     size={38}
                     status={activeConv.type === 'dm' ? getOtherMember(activeConv)?.status : undefined}
                     showPresence={activeConv.type === 'dm'}
@@ -4201,6 +4210,175 @@ export const ChatView: React.FC<Props> = ({
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Group Info & Icon Editor Modal */}
+      {showGroupInfoModal && activeConv && activeConv.type === 'group' && (
+        <div className="modal-backdrop" onClick={() => setShowGroupInfoModal(false)}>
+          <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3>Group Details & Icon</h3>
+              <button className="btn-icon" onClick={() => setShowGroupInfoModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ gap: 16 }}>
+              <input
+                ref={groupPhotoInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  const img = new Image();
+                  const url = URL.createObjectURL(file);
+                  img.onload = async () => {
+                    URL.revokeObjectURL(url);
+                    const scale = Math.min(160 / img.width, 160 / img.height, 1);
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx) return;
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+                    await api.updateConversation(activeConv.id, { avatar_url: dataUrl });
+                    onRefreshConversations();
+                  };
+                  img.src = url;
+                }}
+              />
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <button
+                  type="button"
+                  onClick={() => groupPhotoInputRef.current?.click()}
+                  title="Upload group icon"
+                  style={{ position: 'relative', borderRadius: '50%' }}
+                >
+                  <Avatar
+                    name={getConvTitle(activeConv)}
+                    color={activeConv.avatar_color}
+                    avatarUrl={activeConv.avatar_url}
+                    size={62}
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      bottom: -2,
+                      right: -2,
+                      width: 22,
+                      height: 22,
+                      borderRadius: '50%',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-strong)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Camera size={12} color="var(--text-primary)" />
+                  </span>
+                </button>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>{getConvTitle(activeConv)}</div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                    {activeConv.members.length} members
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => groupPhotoInputRef.current?.click()}
+                    >
+                      <Camera size={13} /> Change Group Icon
+                    </button>
+                    {activeConv.avatar_url && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ color: 'var(--danger)' }}
+                        onClick={async () => {
+                          await api.updateConversation(activeConv.id, { avatar_url: '' });
+                          onRefreshConversations();
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  Group Badge Color
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {['#2B6CB0', '#0F766E', '#7C3AED', '#D97706', '#DC2626', '#0F172A'].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={async () => {
+                        await api.updateConversation(activeConv.id, { avatar_color: c, avatar_url: '' });
+                        onRefreshConversations();
+                      }}
+                      style={{
+                        width: 26,
+                        height: 26,
+                        borderRadius: '50%',
+                        background: c,
+                        border: activeConv.avatar_color === c && !activeConv.avatar_url ? '2.5px solid var(--text-primary)' : '2px solid transparent',
+                      }}
+                      title={`Use ${c}`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 6 }}>
+                  Members ({activeConv.members.length})
+                </div>
+                <div style={{ maxHeight: 190, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {activeConv.members.map((m) => (
+                    <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '4px 0' }}>
+                      <button
+                        type="button"
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left', flex: 1, minWidth: 0 }}
+                        onClick={() => {
+                          setShowGroupInfoModal(false);
+                          openUserProfile(m);
+                        }}
+                      >
+                        <Avatar name={m.name} color={m.avatar_color} avatarUrl={m.avatar_url} size={28} status={m.status} showPresence />
+                        <span style={{ fontSize: 13.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {m.name} {m.id === currentUser.id ? '(You)' : ''}
+                        </span>
+                      </button>
+                      {m.id !== currentUser.id && (
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          style={{ color: 'var(--danger)' }}
+                          title={`Remove ${m.name}`}
+                          onClick={async () => {
+                            await api.updateConversation(activeConv.id, { removeMemberId: m.id });
+                            onRefreshConversations();
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>

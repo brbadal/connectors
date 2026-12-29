@@ -1173,21 +1173,42 @@ export const ChatView: React.FC<Props> = ({
                       style={{
                         fontSize: 12,
                         color: 'var(--text-secondary)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
                         marginTop: 2,
                       }}
                     >
-                      {c.lastMessage
-                        ? (c.lastMessage.type === 'image' || c.lastMessage.type === 'file') && !c.lastMessage.content
-                          ? c.lastMessage.type === 'image'
-                            ? `📷 ${c.lastMessage.attachments.length} image(s)`
-                            : `📎 ${c.lastMessage.attachments.length} file(s)`
-                          : isEncryptedPayload(c.lastMessage.content)
-                            ? decryptedPreviews[c.id] || '🔒 Encrypted message'
-                            : c.lastMessage.content
-                        : 'No messages yet'}
+                      <span
+                        style={{
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          minWidth: 0,
+                          flex: 1,
+                        }}
+                      >
+                        {draftsByConv[c.id]?.trim()
+                          ? draftsByConv[c.id].trim()
+                          : c.lastMessage
+                            ? (c.lastMessage.type === 'image' || c.lastMessage.type === 'file') && !c.lastMessage.content
+                              ? c.lastMessage.type === 'image'
+                                ? `📷 ${c.lastMessage.attachments.length} image(s)`
+                                : `📎 ${c.lastMessage.attachments.length} file(s)`
+                              : isEncryptedPayload(c.lastMessage.content)
+                                ? decryptedPreviews[c.id] || '🔒 Encrypted message'
+                                : c.lastMessage.content
+                            : 'No messages yet'}
+                      </span>
+                      {draftsByConv[c.id]?.trim() && (
+                        <Edit3
+                          size={13}
+                          color="var(--text-secondary)"
+                          style={{ flexShrink: 0 }}
+                          aria-label="Unsent draft"
+                        />
+                      )}
                     </div>
                   </div>
                 </button>

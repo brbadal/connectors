@@ -381,6 +381,9 @@ export const App: React.FC = () => {
 
       {showGlobalSearch && (
         <GlobalSearchModal
+          currentUserId={user.id}
+          e2eePrivateKey={e2eePrivateKey}
+          allUsers={allUsers}
           onClose={() => setShowGlobalSearch(false)}
           onJumpToConversation={(convId) => {
             setActiveConvId(convId);

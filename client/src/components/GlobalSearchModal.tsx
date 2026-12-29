@@ -10,9 +10,14 @@ import {
   Clock,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { decryptMessage, isEncryptedPayload } from '../services/e2ee';
 import { Avatar } from './Avatar';
+import type { User } from '../types';
 
 interface Props {
+  currentUserId?: string;
+  e2eePrivateKey?: CryptoKey | null;
+  allUsers?: User[];
   onClose: () => void;
   onJumpToConversation: (convId: string) => void;
   onJumpToSection: (sec: 'files' | 'contacts') => void;
@@ -21,6 +26,9 @@ interface Props {
 type FilterTab = 'all' | 'people' | 'messages' | 'files';
 
 export const GlobalSearchModal: React.FC<Props> = ({
+  currentUserId,
+  e2eePrivateKey = null,
+  allUsers = [],
   onClose,
   onJumpToConversation,
   onJumpToSection,
@@ -56,7 +64,26 @@ export const GlobalSearchModal: React.FC<Props> = ({
           api.searchUsers(query),
           api.getFiles(query),
         ]);
-        setMessages(msgRes.results || []);
+        const rawMsgs = msgRes.results || [];
+        const userMap = new Map(allUsers.map((u) => [u.id, u]));
+        const qLower = query.trim().toLowerCase();
+        const decryptedMsgs = await Promise.all(
+          rawMsgs.map(async (m: any) => {
+            let content = String(m.content || '');
+            if (isEncryptedPayload(content) && currentUserId && e2eePrivateKey) {
+              content = await decryptMessage(content, currentUserId, e2eePrivateKey, userMap);
+            }
+            return { ...m, content };
+          })
+        );
+        const visibleMsgs = decryptedMsgs.filter(
+          (m) =>
+            m.content &&
+            !isEncryptedPayload(m.content) &&
+            !m.content.startsWith('[Encrypted') &&
+            m.content.toLowerCase().includes(qLower)
+        );
+        setMessages(visibleMsgs);
         setUsers(usrRes.users || []);
         setFiles(fileRes.files || []);
       } catch {
@@ -283,27 +310,44 @@ export const GlobalSearchModal: React.FC<Props> = ({
                       <button
                         key={m.id}
                         className="card"
-                        style={{ padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}
+                        style={{
+                          padding: '10px 14px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 12,
+                          textAlign: 'left',
+                          width: '100%',
+                          maxWidth: '100%',
+                          overflow: 'hidden',
+                        }}
                         onClick={() => {
                           if (m.conversation_id) onJumpToConversation(m.conversation_id);
                           onClose();
                         }}
                       >
                         <MessageSquare size={17} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                            <span style={{ fontSize: 13, fontWeight: 700 }}>
+                        <div style={{ minWidth: 0, flex: 1, overflow: 'hidden' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
+                            <span style={{ fontSize: 13, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {m.sender?.name || m.sender_name || 'Message'}
                             </span>
-                            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            <span style={{ fontSize: 11.5, color: 'var(--text-muted)', flexShrink: 0 }}>
                               {new Date(m.created_at).toLocaleDateString()}
                             </span>
                           </div>
-                          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              color: 'var(--text-secondary)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
                             {highlightText(m.content, query)}
                           </div>
                         </div>
-                        <ArrowUpRight size={15} color="var(--text-muted)" />
+                        <ArrowUpRight size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
                       </button>
                     ))}
                   </div>

@@ -31,7 +31,16 @@ export const App: React.FC = () => {
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [toasts, setToasts] = useState<
-    Array<{ id: string; title: string; body: string; conversationId?: string; senderId?: string; messageId?: string }>
+    Array<{
+      id: string;
+      title: string;
+      body: string;
+      conversationId?: string;
+      senderId?: string;
+      messageId?: string;
+      type?: string;
+      link?: string;
+    }>
   >([]);
   const [toastReplies, setToastReplies] = useState<Record<string, string>>({});
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
@@ -74,7 +83,7 @@ export const App: React.FC = () => {
   const pushToast = (
     title: string,
     body: string,
-    meta?: { conversationId?: string; senderId?: string; messageId?: string }
+    meta?: { conversationId?: string; senderId?: string; messageId?: string; type?: string; link?: string }
   ) => {
     const id = `${Date.now()}-${Math.random()}`;
     setToasts((prev) => [...prev, { id, title, body, ...meta }]);
@@ -188,7 +197,11 @@ export const App: React.FC = () => {
     sock.on('notification:new', (n: any) => {
       api.getNotifications().then((r) => setNotifications(r.notifications));
       if (!user.notification_prefs?.dnd) {
-        pushToast(n.title, n.body);
+        pushToast(n.title, n.body, {
+          type: n.type,
+          link: n.link,
+          conversationId: n.metadata?.conversationId,
+        });
       }
     });
 
@@ -477,14 +490,26 @@ export const App: React.FC = () => {
                     alignItems: 'center',
                     gap: 12,
                     width: '100%',
-                    cursor: t.conversationId ? 'pointer' : 'default',
+                    cursor: 'pointer',
                   }}
                   onClick={() => {
                     if (t.conversationId) {
                       setActiveConvId(t.conversationId);
                       setSection('chat');
-                      setToasts((p) => p.filter((x) => x.id !== t.id));
+                    } else if (t.link?.startsWith('/contacts') || t.type === 'contact_request') {
+                      setSection('contacts');
+                    } else if (t.link?.startsWith('/meetings') || t.type === 'meeting') {
+                      setSection('meetings');
+                    } else if (t.link?.startsWith('/calls') || t.type === 'missed_call') {
+                      setSection('calls');
+                    } else if (t.link?.startsWith('/teams') || t.type === 'team_invite') {
+                      setSection('teams');
+                    } else if (t.link?.startsWith('/files') || t.type === 'file') {
+                      setSection('files');
+                    } else {
+                      setSection('activity');
                     }
+                    setToasts((p) => p.filter((x) => x.id !== t.id));
                   }}
                 >
                   {sender ? (

@@ -1790,7 +1790,7 @@ export const ChatView: React.FC<Props> = ({
                     className="btn-icon"
                     onClick={() => {
                       const targets = activeConv.members.filter((m) => m.id !== currentUser.id).map((m) => m.id);
-                      onStartCall(targets, 'audio', true);
+                      onStartCall(targets, 'audio', true, activeConv.id);
                     }}
                     title="Start Audio Call"
                   >

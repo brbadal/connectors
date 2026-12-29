@@ -83,7 +83,7 @@ interface Props {
   activeConvId: string | null;
   onSelectConv: (id: string) => void;
   onRefreshConversations: () => void;
-  onStartCall: (targetUserIds: string[], type: 'audio' | 'video', isGroup: boolean) => void;
+  onStartCall: (targetUserIds: string[], type: 'audio' | 'video', isGroup: boolean, groupConvId?: string) => void;
   activeJoinableCalls?: Array<{ callId: string; type: 'audio' | 'video'; participants: string[]; joinedCount: number; groupConvId?: string }>;
   onRejoinCall?: (call: { callId: string; type: 'audio' | 'video'; participants: string[]; groupConvId?: string }) => void;
   onOpenNewChat: () => void;
@@ -1625,7 +1625,7 @@ export const ChatView: React.FC<Props> = ({
                       className="btn btn-secondary btn-sm"
                       onClick={() => {
                         const targets = activeConv.members.filter((m) => m.id !== currentUser.id).map((m) => m.id);
-                        onStartCall(targets, 'video', true);
+                        onStartCall(targets, 'video', true, activeConv.id);
                       }}
                       title="Meet now"
                     >

@@ -187,7 +187,7 @@ export function setupSocket(io: Server): void {
     // =====================
     socket.on(
       'call:initiate',
-      async ({ targetUserIds, type, isGroup, roomId }: { targetUserIds: string[]; type: 'audio' | 'video'; isGroup?: boolean; roomId?: string }) => {
+      async ({ targetUserIds, type, isGroup, roomId, groupConvId }: { targetUserIds: string[]; type: 'audio' | 'video'; isGroup?: boolean; roomId?: string; groupConvId?: string }) => {
         const callId = roomId || `call-${uuid().slice(0, 8)}`;
         activeCalls.set(callId, {
           id: callId,
@@ -197,6 +197,7 @@ export function setupSocket(io: Server): void {
           type,
           startedAt: Date.now(),
           answered: false,
+          groupConvId,
         });
         socket.join(`call:${callId}`);
 
@@ -269,9 +270,35 @@ export function setupSocket(io: Server): void {
           info.participants.push(targetUserId);
         }
 
-        // Auto-create a dedicated group conversation when a 3rd+ participant is invited into a call
+        // Auto-create (or reuse an existing auto-created Call Group, never a custom-named group) when 3rd+ participant is invited
         if (info && info.participants.length >= 3) {
           const now = new Date().toISOString();
+          if (!info.groupConvId) {
+            const candidateConvs = await db.all<{ id: string; name: string }>(
+              "SELECT id, name FROM conversations WHERE type = 'group'"
+            );
+            const targetKey = [...info.participants].sort().join(',');
+            const memberFirstNames = new Set<string>();
+            for (const pid of info.participants) {
+              const u = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', pid);
+              if (u?.name) memberFirstNames.add(u.name.split(' ')[0]);
+            }
+            for (const c of candidateConvs) {
+              const mems = await db.all<{ user_id: string }>(
+                'SELECT user_id FROM conversation_members WHERE conversation_id = ?',
+                c.id
+              );
+              if ([...mems.map((m) => m.user_id)].sort().join(',') === targetKey) {
+                const nameParts = (c.name || '').split(',').map((s) => s.trim()).filter(Boolean);
+                const isAutoCallGroupName =
+                  nameParts.length >= 2 && nameParts.every((p) => memberFirstNames.has(p) || /^\+\d+$/.test(p));
+                if (isAutoCallGroupName) {
+                  info.groupConvId = c.id;
+                  break;
+                }
+              }
+            }
+          }
           if (!info.groupConvId) {
             const convId = `conv-${uuid().slice(0, 8)}`;
             const memberNames: string[] = [];

@@ -260,7 +260,7 @@ export const App: React.FC = () => {
     };
   }, [user?.id]);
 
-  const handleStartCall = (targetUserIds: string[], type: 'audio' | 'video', isGroup: boolean) => {
+  const handleStartCall = (targetUserIds: string[], type: 'audio' | 'video', isGroup: boolean, groupConvId?: string) => {
     const sock = connectSocket();
     const roomId = `call-${Date.now().toString(36)}`;
     const names = targetUserIds
@@ -268,7 +268,7 @@ export const App: React.FC = () => {
       .filter(Boolean)
       .join(', ');
 
-    sock.emit('call:initiate', { targetUserIds, type, isGroup, roomId });
+    sock.emit('call:initiate', { targetUserIds, type, isGroup, roomId, groupConvId });
     setCallSession({
       callId: roomId,
       mode: 'outgoing',

@@ -7,9 +7,10 @@ interface Props {
   notifications: AppNotification[];
   onRefresh: () => void;
   onNavigate: (sec: NavSection) => void;
+  onSelectConv?: (convId: string) => void;
 }
 
-export const ActivityView: React.FC<Props> = ({ notifications, onRefresh, onNavigate }) => {
+export const ActivityView: React.FC<Props> = ({ notifications, onRefresh, onNavigate, onSelectConv }) => {
   const iconFor = (type: string) => {
     switch (type) {
       case 'missed_call':
@@ -71,6 +72,14 @@ export const ActivityView: React.FC<Props> = ({ notifications, onRefresh, onNavi
                   await api.markNotificationRead(n.id);
                   onRefresh();
                 }
+                const meta = typeof n.metadata === 'string' ? (() => { try { return JSON.parse(n.metadata); } catch { return {}; } })() : (n.metadata || {});
+                const linkConvMatch = n.link?.match(/\/chat\/([^/?]+)|[?&]conv=([^&]+)/);
+                const convId = meta?.conversationId || linkConvMatch?.[1] || linkConvMatch?.[2];
+                if (convId && onSelectConv) {
+                  onSelectConv(convId);
+                  onNavigate('chat');
+                  return;
+                }
                 onNavigate(targetSection(n.link));
               }}
               style={{
@@ -79,6 +88,7 @@ export const ActivityView: React.FC<Props> = ({ notifications, onRefresh, onNavi
                 alignItems: 'center',
                 gap: 14,
                 textAlign: 'left',
+                cursor: 'pointer',
                 borderLeft: !n.is_read ? '4px solid var(--brand-primary)' : undefined,
                 background: !n.is_read ? 'var(--brand-soft)' : 'var(--bg-surface)',
               }}

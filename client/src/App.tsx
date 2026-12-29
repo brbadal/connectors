@@ -383,6 +383,7 @@ export const App: React.FC = () => {
           notifications={notifications}
           onRefresh={() => api.getNotifications().then((r) => setNotifications(r.notifications))}
           onNavigate={setSection}
+          onSelectConv={setActiveConvId}
         />
       )}
 

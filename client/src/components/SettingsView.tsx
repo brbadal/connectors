@@ -263,6 +263,38 @@ export const SettingsView: React.FC<Props> = ({ user, onUserUpdated, onAccountDe
               />
             </label>
           ))}
+
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, marginTop: 2 }}>
+            <label style={{ fontSize: 12.5, fontWeight: 600, display: 'block', marginBottom: 6 }}>
+              Notification Popup Position
+            </label>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              {(
+                [
+                  ['top-left', 'Top Left'],
+                  ['top-right', 'Top Right'],
+                  ['bottom-left', 'Bottom Left'],
+                  ['bottom-right', 'Bottom Right'],
+                ] as const
+              ).map(([pos, label]) => {
+                const active = (notifPrefs.popupPosition || 'bottom-right') === pos;
+                return (
+                  <button
+                    key={pos}
+                    type="button"
+                    className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => {
+                      const next = { ...notifPrefs, popupPosition: pos };
+                      setNotifPrefs(next);
+                      savePrefs(next, privacyPrefs);
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Privacy & Security */}

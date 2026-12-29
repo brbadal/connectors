@@ -307,6 +307,7 @@ export const App: React.FC = () => {
           const res = await api.updateStatus(status, custom);
           setUser((u) => (u ? { ...u, status: res.status as PresenceStatus, custom_status: res.custom_status } : u));
         }}
+        onUserUpdated={setUser}
         onToggleTheme={async () => {
           const next = user.theme === 'dark' ? 'light' : 'dark';
           const res = await api.updatePreferences({ theme: next });
@@ -417,8 +418,16 @@ export const App: React.FC = () => {
       )}
 
       {/* Teams-Style Rich Indigo Notification Popups */}
-      {toasts.length > 0 && (
-        <div className="toast-stack">
+      {toasts.length > 0 && (() => {
+        const pos = user.notification_prefs?.popupPosition || 'bottom-right';
+        const posStyle: React.CSSProperties = {
+          top: pos.startsWith('top') ? 18 : 'auto',
+          bottom: pos.startsWith('bottom') ? 20 : 'auto',
+          left: pos.endsWith('left') ? 82 : 'auto',
+          right: pos.endsWith('right') ? 20 : 'auto',
+        };
+        return (
+        <div className="toast-stack" style={posStyle}>
           {toasts.map((t) => {
             const sender = t.senderId ? allUsers.find((u) => u.id === t.senderId) : undefined;
             return (
@@ -575,7 +584,8 @@ export const App: React.FC = () => {
             );
           })}
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

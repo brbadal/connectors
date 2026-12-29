@@ -100,7 +100,9 @@ const MORE_REACTION_EMOJIS = [
 ];
 const ALL_EMOJIS = MORE_REACTION_EMOJIS;
 const GIFS = [
-  { title: 'Celebrate', tags: 'party happy yay', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
+  { title: 'Celebrate', tags: 'party happy yay birthday congrats', url: 'https://media.giphy.com/media/l0MYt5jPR6QX5pnqM/giphy.gif' },
+  { title: 'Happy Birthday', tags: 'birthday cake party celebration', url: 'https://media.giphy.com/media/g5R9dok94mrIvplmZd/giphy.gif' },
+  { title: 'Birthday Party', tags: 'birthday fireworks happy', url: 'https://media.giphy.com/media/feio2yIUMtdqWjRiaF/giphy.gif' },
   { title: 'Thumbs Up', tags: 'ok yes good approve', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
   { title: 'High Five', tags: 'teamwork congrats nice', url: 'https://media.giphy.com/media/bp0fLZr8kFz4Q/giphy.gif' },
   { title: 'Mind Blown', tags: 'wow amazing shocked', url: 'https://media.giphy.com/media/xT0xeJpnrWC4XWblEk/giphy.gif' },
@@ -2254,7 +2256,20 @@ export const ChatView: React.FC<Props> = ({
                               </button>
                             )}
                             <span>{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                            {msg.is_pinned && <span style={{ color: 'var(--brand-primary)', fontWeight: 600 }}>• Pinned</span>}
+                            {msg.is_pinned && (
+                              <span
+                                style={{
+                                  background: 'rgba(245, 158, 11, 0.16)',
+                                  color: '#B45309',
+                                  padding: '1px 7px',
+                                  borderRadius: 999,
+                                  fontWeight: 700,
+                                  fontSize: 11,
+                                }}
+                              >
+                                📌 Pinned
+                              </span>
+                            )}
                             {msg.forwarded_from && <span>• Forwarded from {msg.forwarded_from}</span>}
                           </div>
 
@@ -2266,9 +2281,20 @@ export const ChatView: React.FC<Props> = ({
                                 ? 'var(--bg-surface)'
                                 : mine
                                   ? 'var(--msg-mine-bg)'
-                                  : 'var(--bg-surface)',
+                                  : msg.is_pinned
+                                    ? 'rgba(245, 158, 11, 0.08)'
+                                    : 'var(--bg-surface)',
                               color: isEditingThis ? 'var(--text-primary)' : mine ? 'var(--msg-mine-text)' : 'var(--text-primary)',
-                              borderColor: isEditingThis ? 'var(--border-strong)' : mine ? 'var(--msg-mine-border)' : 'var(--border-subtle)',
+                              border: msg.is_pinned
+                                ? '1.5px solid #F59E0B'
+                                : undefined,
+                              borderColor: msg.is_pinned
+                                ? '#F59E0B'
+                                : isEditingThis
+                                  ? 'var(--border-strong)'
+                                  : mine
+                                    ? 'var(--msg-mine-border)'
+                                    : 'var(--border-subtle)',
                               borderBottom: isEditingThis ? '2px solid var(--brand-primary)' : undefined,
                               borderRadius: isEditingThis ? 10 : 14,
                               width: isEditingThis ? '100%' : undefined,
@@ -2734,74 +2760,18 @@ export const ChatView: React.FC<Props> = ({
                     </div>
                   )}
 
-                  {showEmojis && (
+                  {(showEmojis || showGifs) && (
                     <EmojiPickerPopover
+                      initialTab={showGifs ? 'gifs' : 'all'}
+                      gifs={GIFS}
                       onSelect={(em) => {
                         setText((t) => t + em);
                         setShowEmojis(false);
+                        setShowGifs(false);
                       }}
+                      onSelectGif={(url, title) => sendGif(url, title)}
                       style={{ position: 'absolute', bottom: 72, left: 20 }}
                     />
-                  )}
-
-                  {showGifs && (
-                    <div
-                      className="card"
-                      onClick={(e) => e.stopPropagation()}
-                      style={{
-                        position: 'absolute',
-                        bottom: 72,
-                        left: 60,
-                        padding: 10,
-                        width: 300,
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 8,
-                        zIndex: 30,
-                        boxShadow: 'var(--shadow-lg)',
-                      }}
-                    >
-                      <input
-                        className="input"
-                        placeholder="Search GIFs..."
-                        value={gifSearch}
-                        onChange={(e) => setGifSearch(e.target.value)}
-                        style={{ padding: '6px 10px', fontSize: 12.5 }}
-                      />
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, maxHeight: 260, overflowY: 'auto' }}>
-                        {GIFS.filter(
-                          (g) =>
-                            g.title.toLowerCase().includes(gifSearch.toLowerCase()) ||
-                            g.tags.toLowerCase().includes(gifSearch.toLowerCase())
-                        ).map((g) => (
-                          <button
-                            key={g.title}
-                            type="button"
-                            onClick={() => sendGif(g.url, g.title)}
-                            title={g.title}
-                            style={{ position: 'relative', borderRadius: 6, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}
-                          >
-                            <img src={g.url} alt={g.title} style={{ width: '100%', height: 78, objectFit: 'cover', display: 'block' }} />
-                            <span
-                              style={{
-                                position: 'absolute',
-                                bottom: 0,
-                                left: 0,
-                                right: 0,
-                                background: 'rgba(15, 23, 42, 0.72)',
-                                color: '#fff',
-                                fontSize: 11,
-                                fontWeight: 600,
-                                padding: '2px 6px',
-                                textAlign: 'left',
-                              }}
-                            >
-                              {g.title}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
                   )}
 
                   {showAiMenu && (

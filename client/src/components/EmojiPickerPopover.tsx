@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
 import { Clock, Smile, Hand, Sparkles, Laptop, Hash, Coffee, Globe, Search } from 'lucide-react';
 
+interface GifEntry {
+  title: string;
+  tags: string;
+  url: string;
+}
+
 interface Props {
   onSelect: (emoji: string) => void;
+  gifs?: GifEntry[];
+  onSelectGif?: (url: string, title: string) => void;
+  initialTab?: 'all' | 'emoji' | 'gifs';
   style?: React.CSSProperties;
 }
 
@@ -224,7 +233,14 @@ function getRecent(): string[] {
   }
 }
 
-export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
+export const EmojiPickerPopover: React.FC<Props> = ({
+  onSelect,
+  gifs = [],
+  onSelectGif,
+  initialTab = 'emoji',
+  style,
+}) => {
+  const [topTab, setTopTab] = useState<'all' | 'emoji' | 'gifs'>(initialTab);
   const [search, setSearch] = useState('');
   const [activeTab, setActiveTab] = useState<string>('recent');
   const [recent, setRecent] = useState<string[]>(getRecent);
@@ -244,6 +260,9 @@ export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
   const searchMatches = q
     ? CATEGORIES.flatMap((c) => c.emojis).filter((e) => e.keywords.includes(q) || e.char === q)
     : [];
+  const gifMatches = q
+    ? gifs.filter((g) => g.title.toLowerCase().includes(q) || g.tags.toLowerCase().includes(q))
+    : gifs;
 
   const activeCategory = CATEGORIES.find((c) => c.id === activeTab);
 
@@ -252,9 +271,9 @@ export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
       className="card"
       onClick={(e) => e.stopPropagation()}
       style={{
-        width: 300,
+        width: 320,
         borderRadius: 12,
-        boxShadow: 'var(--shadow-lg)',
+        border: '1px solid var(--border-strong)',
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
@@ -262,6 +281,41 @@ export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
         ...style,
       }}
     >
+      {/* Teams-style Top Tabs: All | Emoji | GIFs */}
+      {gifs.length > 0 && (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr 1fr',
+            borderBottom: '1px solid var(--border-subtle)',
+            background: 'var(--bg-surface)',
+          }}
+        >
+          {(
+            [
+              ['all', 'All'],
+              ['emoji', 'Emoji'],
+              ['gifs', 'GIFs'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTopTab(id)}
+              style={{
+                padding: '9px 6px',
+                fontSize: 13,
+                fontWeight: topTab === id ? 700 : 500,
+                color: topTab === id ? 'var(--brand-primary)' : 'var(--text-secondary)',
+                borderBottom: topTab === id ? '2.5px solid var(--brand-primary)' : '2.5px solid transparent',
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Search Bar */}
       <div style={{ padding: '10px 10px 8px', borderBottom: '1px solid var(--border-subtle)' }}>
         <div style={{ position: 'relative' }}>
@@ -269,7 +323,7 @@ export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
           <input
             autoFocus
             className="input"
-            placeholder="Find something fun"
+            placeholder={topTab === 'gifs' ? 'Search GIFs (e.g. birthday, celebrate)...' : 'Find something fun'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ paddingLeft: 30, paddingTop: 6, paddingBottom: 6, fontSize: 13 }}
@@ -277,9 +331,101 @@ export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
         </div>
       </div>
 
-      {/* Emoji Grid */}
-      <div style={{ padding: '10px 12px', height: 210, overflowY: 'auto' }}>
-        {q ? (
+      {/* Content Area */}
+      <div style={{ padding: '10px 12px', height: 230, overflowY: 'auto' }}>
+        {topTab === 'gifs' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            {gifMatches.map((g) => (
+              <button
+                key={g.title}
+                type="button"
+                onClick={() => onSelectGif?.(g.url, g.title)}
+                title={g.title}
+                style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}
+              >
+                <img src={g.url} alt={g.title} style={{ width: '100%', height: 82, objectFit: 'cover', display: 'block' }} />
+                <span
+                  style={{
+                    position: 'absolute',
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    color: '#fff',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    padding: '2px 6px',
+                    textAlign: 'left',
+                  }}
+                >
+                  {g.title}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {topTab === 'all' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+                Emojis {q ? `(${searchMatches.length})` : ''}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 4 }}>
+                {(q ? searchMatches : recent).slice(0, 18).map((item, i) => {
+                  const char = typeof item === 'string' ? item : item.char;
+                  return (
+                    <button
+                      key={`${char}-${i}`}
+                      type="button"
+                      className="hover-emoji-btn"
+                      style={{ width: 38, height: 38, fontSize: 21 }}
+                      onClick={() => pick(char)}
+                    >
+                      {char}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 6 }}>
+                GIFs ({gifMatches.length})
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                {gifMatches.slice(0, 8).map((g) => (
+                  <button
+                    key={g.title}
+                    type="button"
+                    onClick={() => onSelectGif?.(g.url, g.title)}
+                    title={g.title}
+                    style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-subtle)' }}
+                  >
+                    <img src={g.url} alt={g.title} style={{ width: '100%', height: 74, objectFit: 'cover', display: 'block' }} />
+                    <span
+                      style={{
+                        position: 'absolute',
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        background: 'rgba(15, 23, 42, 0.72)',
+                        color: '#fff',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        padding: '2px 6px',
+                        textAlign: 'left',
+                      }}
+                    >
+                      {g.title}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {topTab === 'emoji' && (q ? (
           <>
             <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
               Search results ({searchMatches.length})
@@ -317,10 +463,11 @@ export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
               ))}
             </div>
           </>
-        )}
+        ))}
       </div>
 
       {/* Bottom Category Tabs (Teams-style) */}
+      {topTab === 'emoji' && (
       <div
         style={{
           display: 'flex',
@@ -373,6 +520,7 @@ export const EmojiPickerPopover: React.FC<Props> = ({ onSelect, style }) => {
           );
         })}
       </div>
+      )}
     </div>
   );
 };

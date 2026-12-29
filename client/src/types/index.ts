@@ -19,6 +19,7 @@ export interface NotificationPrefs {
   files: boolean;
   sound: boolean;
   dnd: boolean;
+  popupPosition?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
 }
 
 export interface PrivacyPrefs {

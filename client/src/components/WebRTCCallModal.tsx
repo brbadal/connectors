@@ -315,6 +315,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   };
 
   const toggleScreenShare = async () => {
+    const sock = getSocket();
     if (screenSharing) {
       const stream = await acquireLocalMedia(!camOff);
       const vTrack = stream.getVideoTracks()[0];
@@ -323,6 +324,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
         if (sender && vTrack) sender.replaceTrack(vTrack);
       });
       setScreenSharing(false);
+      sock?.emit('call:media-state', { callId: session.callId, screenSharing: false });
       return;
     }
 
@@ -330,12 +332,25 @@ export const WebRTCCallModal: React.FC<Props> = ({
       const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
       const screenTrack = displayStream.getVideoTracks()[0];
       if (localVideoRef.current) localVideoRef.current.srcObject = displayStream;
-      peersRef.current.forEach((pc) => {
+
+      for (const [peerUserId, pc] of peersRef.current.entries()) {
         const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-        if (sender) sender.replaceTrack(screenTrack);
-      });
-      screenTrack.onended = () => setScreenSharing(false);
+        if (sender) {
+          await sender.replaceTrack(screenTrack);
+        } else {
+          pc.addTrack(screenTrack, displayStream);
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          sock?.emit('webrtc:offer', { callId: session.callId, targetUserId: peerUserId, offer });
+        }
+      }
+
+      screenTrack.onended = () => {
+        setScreenSharing(false);
+        sock?.emit('call:media-state', { callId: session.callId, screenSharing: false });
+      };
       setScreenSharing(true);
+      sock?.emit('call:media-state', { callId: session.callId, screenSharing: true });
     } catch {
       // user cancelled screen picker
     }

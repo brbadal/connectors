@@ -21,6 +21,7 @@ interface Props {
   onClose: () => void;
   onJumpToConversation: (convId: string) => void;
   onJumpToSection: (sec: 'files' | 'contacts') => void;
+  onOpenUserChat?: (userId: string) => void | Promise<void>;
 }
 
 type FilterTab = 'all' | 'people' | 'messages' | 'files';
@@ -32,6 +33,7 @@ export const GlobalSearchModal: React.FC<Props> = ({
   onClose,
   onJumpToConversation,
   onJumpToSection,
+  onOpenUserChat,
 }) => {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<FilterTab>('all');
@@ -280,13 +282,17 @@ export const GlobalSearchModal: React.FC<Props> = ({
                       <button
                         key={u.id}
                         className="card"
-                        style={{ padding: 10, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left' }}
-                        onClick={() => {
-                          onJumpToSection('contacts');
+                        style={{ padding: 10, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', cursor: 'pointer' }}
+                        onClick={async () => {
+                          if (onOpenUserChat) {
+                            await onOpenUserChat(u.id);
+                          } else {
+                            onJumpToSection('contacts');
+                          }
                           onClose();
                         }}
                       >
-                        <Avatar name={u.name} color={u.avatar_color} size={36} status={u.status} showPresence />
+                        <Avatar name={u.name} color={u.avatar_color} avatarUrl={u.avatar_url} size={36} status={u.status} showPresence />
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: 13.5, fontWeight: 600 }}>{highlightText(u.name, query)}</div>
                           <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>

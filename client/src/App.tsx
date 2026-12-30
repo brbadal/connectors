@@ -455,6 +455,7 @@ export const App: React.FC = () => {
             setSection('chat');
           }}
           onJumpToSection={(sec) => setSection(sec)}
+          onOpenUserChat={handleStartChatWithUser}
         />
       )}
 

@@ -21,6 +21,7 @@ import {
   UserPlus,
   Check,
   ChevronDown,
+  FileText,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import {
@@ -72,6 +73,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [recording, setRecording] = useState(false);
   const [recordingBy, setRecordingBy] = useState<string | null>(null);
   const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants' | 'ai'>('none');
+  const [aiRequestedTab, setAiRequestedTab] = useState<'transcript' | 'summary' | 'actions' | 'decisions' | 'ask'>('transcript');
   const [chatMsgs, setChatMsgs] = useState<Array<{ id: string; sender: { name: string }; text: string; fileUrl?: string; fileName?: string }>>([]);
   const [chatInput, setChatInput] = useState('');
   const [reactions, setReactions] = useState<Array<{ id: number; name: string; emoji: string }>>([]);
@@ -822,11 +824,26 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const openAiAssistant = () => {
     setSidePanel((p) => {
       const next = p === 'ai' ? 'none' : 'ai';
-      if (next === 'ai' && segmentsRef.current.length > 0 && !aiAnalysis) {
-        void refreshAiAnalysis();
+      if (next === 'ai') {
+        setAiRequestedTab(segmentsRef.current.length > 0 ? 'summary' : 'transcript');
+        if (segmentsRef.current.length > 0 && !aiAnalysis) {
+          void refreshAiAnalysis();
+        }
       }
       return next;
     });
+  };
+
+  const openTranscriptToolbar = () => {
+    setAiRequestedTab('transcript');
+    if (sidePanel === 'ai' && aiRequestedTab === 'transcript') {
+      setSidePanel('none');
+      return;
+    }
+    setSidePanel('ai');
+    if (!transcriptionEnabled) {
+      startLiveTranscription();
+    }
   };
 
   // Incoming Ring Screen
@@ -1452,6 +1469,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
                   onConsent={handleConsent}
                   analysis={aiAnalysis}
                   analyzing={aiAnalyzing}
+                  requestedTab={aiRequestedTab}
                   onRefreshAnalysis={refreshAiAnalysis}
                   onUpdateActionItems={(items: MeetingActionItem[]) =>
                     setAiAnalysis((prev) => (prev ? { ...prev, actionItems: items } : prev))
@@ -1542,9 +1560,21 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
           <button
             className="btn"
+            style={{
+              background: transcriptionEnabled && !transcriptionPaused ? '#10B981' : sidePanel === 'ai' && aiRequestedTab === 'transcript' ? '#2B6CB0' : 'rgba(255,255,255,0.12)',
+              color: '#fff',
+            }}
+            onClick={openTranscriptToolbar}
+            title="Live Transcript (starts/shows real-time captions & transcript)"
+          >
+            <FileText size={17} /> Transcript
+          </button>
+
+          <button
+            className="btn"
             style={{ background: sidePanel === 'ai' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff' }}
             onClick={openAiAssistant}
-            title="AI Meeting Assistant (Live Transcript, Summary, Action Items, Decisions & Q&A)"
+            title="AI Meeting Assistant (Summary, Action Items, Decisions & Ask AI)"
           >
             <Sparkles size={17} /> AI Assistant
           </button>

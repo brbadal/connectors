@@ -103,6 +103,51 @@ async function postCallSystemMessage(io: Server, userA: string, userB: string, t
   io.to(`user:${userB}`).emit('message:new', hydrated);
 }
 
+async function postGroupCallSystemMessage(io: Server, groupConvId: string, actorId: string, text: string) {
+  const conv = await db.get<{ id: string }>('SELECT id FROM conversations WHERE id = ?', groupConvId);
+  if (!conv) return;
+
+  const msgId = `m-${uuid().slice(0, 8)}`;
+  const now = new Date().toISOString();
+  await db.run(
+    `INSERT INTO messages (id, conversation_id, sender_id, content, type, attachments, read_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'system', '[]', ?, ?, ?)`,
+    msgId,
+    conv.id,
+    actorId,
+    text,
+    JSON.stringify([actorId]),
+    now,
+    now
+  );
+  await db.run('UPDATE conversations SET updated_at = ? WHERE id = ?', now, conv.id);
+
+  const sender = await db.get('SELECT id, name, avatar_color, avatar_url, title, status FROM users WHERE id = ?', actorId);
+  const hydrated = {
+    id: msgId,
+    conversation_id: conv.id,
+    sender_id: actorId,
+    sender,
+    content: text,
+    type: 'system',
+    attachments: [],
+    reactions: {},
+    is_pinned: false,
+    is_edited: false,
+    is_deleted: false,
+    read_by: [actorId],
+    created_at: now,
+    updated_at: now,
+  };
+  const members = await db.all<{ user_id: string; is_hidden: number }>(
+    'SELECT user_id, is_hidden FROM conversation_members WHERE conversation_id = ?',
+    conv.id
+  );
+  for (const m of members) {
+    if (!m.is_hidden) io.to(`user:${m.user_id}`).emit('message:new', hydrated);
+  }
+}
+
 export function setupSocket(io: Server): void {
   io.use((socket: AuthedSocket, next) => {
     const token = socket.handshake.auth?.token as string | undefined;
@@ -526,6 +571,12 @@ export function setupSocket(io: Server): void {
               created_at: now,
             });
           }
+        } else if (info.groupConvId) {
+          const label =
+            status === 'missed'
+              ? `Missed group ${info.type} call`
+              : `${info.type === 'video' ? 'Video' : 'Audio'} call ended • ${Math.floor(duration / 60)}m ${duration % 60}s`;
+          await postGroupCallSystemMessage(io, info.groupConvId, info.callerId, label);
         }
         activeCalls.delete(callId);
       } else {
@@ -733,6 +784,13 @@ export function setupSocket(io: Server): void {
               endedBy: userId,
               endedByName: disconnectedName,
             });
+          }
+          if (info.groupConvId) {
+            const duration = info.answered ? Math.max(1, Math.round((Date.now() - info.startedAt) / 1000)) : 0;
+            const label = info.answered
+              ? `${info.type === 'video' ? 'Video' : 'Audio'} call ended • ${Math.floor(duration / 60)}m ${duration % 60}s`
+              : `Missed group ${info.type} call`;
+            await postGroupCallSystemMessage(io, info.groupConvId, info.callerId, label);
           }
           activeCalls.delete(cid);
         }

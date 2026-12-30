@@ -79,6 +79,7 @@ interface Props {
   onConsent: (accepted: boolean) => void;
   analysis: MeetingAnalysisState | null;
   analyzing: boolean;
+  requestedTab?: 'transcript' | 'summary' | 'actions' | 'decisions' | 'ask';
   onRefreshAnalysis: () => void;
   onUpdateActionItems: (items: MeetingActionItem[]) => void;
 }
@@ -106,10 +107,15 @@ export const MeetingAiPanel: React.FC<Props> = ({
   onConsent,
   analysis,
   analyzing,
+  requestedTab,
   onRefreshAnalysis,
   onUpdateActionItems,
 }) => {
-  const [tab, setTab] = useState<'transcript' | 'summary' | 'actions' | 'decisions' | 'ask'>('transcript');
+  const [tab, setTab] = useState<'transcript' | 'summary' | 'actions' | 'decisions' | 'ask'>(requestedTab || 'transcript');
+
+  useEffect(() => {
+    if (requestedTab) setTab(requestedTab);
+  }, [requestedTab]);
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState(false);
   const [highlightedSegId, setHighlightedSegId] = useState<string | null>(null);

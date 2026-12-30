@@ -53,6 +53,26 @@ export const MeetingHistoryPanel: React.FC = () => {
   const [overviewDraft, setOverviewDraft] = useState('');
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [playbackRecordId, setPlaybackRecordId] = useState<string | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingBulk, setDeletingBulk] = useState(false);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setDeletingBulk(true);
+    try {
+      await Promise.all(selectedIds.map((id) => api.deleteMeetingHistory(id)));
+      setSelectedIds([]);
+      setSelectMode(false);
+      await loadHistory();
+    } finally {
+      setDeletingBulk(false);
+    }
+  };
 
   const loadHistory = async () => {
     setLoading(true);
@@ -166,8 +186,59 @@ export const MeetingHistoryPanel: React.FC = () => {
               {f === 'all' ? 'All' : f === 'actions' ? 'Has Actions' : f.toUpperCase()}
             </button>
           ))}
+          {records.length > 0 && (
+            <button
+              type="button"
+              className={`btn btn-sm ${selectMode ? 'btn-primary' : 'btn-secondary'}`}
+              onClick={() => {
+                setSelectMode((v) => !v);
+                setSelectedIds([]);
+              }}
+            >
+              {selectMode ? 'Done' : 'Select'}
+            </button>
+          )}
         </div>
       </div>
+
+      {selectMode && records.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: '8px 12px',
+            borderRadius: 8,
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border-subtle)',
+          }}
+        >
+          <span style={{ fontSize: 12.5, fontWeight: 600 }}>
+            {selectedIds.length} of {records.length} selected
+          </span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                setSelectedIds(selectedIds.length === records.length ? [] : records.map((r) => r.id))
+              }
+            >
+              {selectedIds.length === records.length ? 'Clear All' : `Select All (${records.length})`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={selectedIds.length === 0 || deletingBulk}
+              onClick={handleBulkDelete}
+            >
+              <Trash2 size={13} /> {deletingBulk ? 'Deleting...' : `Delete Selected (${selectedIds.length})`}
+            </button>
+          </div>
+        </div>
+      )}
 
       {loading ? (
         <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '16px 0' }}>Loading meeting history...</div>
@@ -177,18 +248,40 @@ export const MeetingHistoryPanel: React.FC = () => {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
-          {records.map((r) => (
+          {records.map((r) => {
+            const isChecked = selectedIds.includes(r.id);
+            return (
             <button
               key={r.id}
               type="button"
               className="card"
-              onClick={() => openDetail(r.id)}
-              style={{ padding: 14, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 8, cursor: 'pointer' }}
+              onClick={() => (selectMode ? toggleSelect(r.id) : openDetail(r.id))}
+              style={{
+                padding: 14,
+                textAlign: 'left',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                cursor: 'pointer',
+                borderColor: isChecked ? 'var(--brand-primary)' : undefined,
+                background: isChecked ? 'var(--brand-soft)' : undefined,
+              }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {r.title}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
+                  {selectMode && (
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleSelect(r.id)}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ width: 15, height: 15, accentColor: '#2B6CB0', cursor: 'pointer', flexShrink: 0 }}
+                    />
+                  )}
+                  <span style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {r.title}
+                  </span>
+                </div>
                 <span className="badge" style={{ fontSize: 10.5 }}>{r.call_type.toUpperCase()}</span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -255,7 +348,8 @@ export const MeetingHistoryPanel: React.FC = () => {
                 </button>
               </div>
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
 

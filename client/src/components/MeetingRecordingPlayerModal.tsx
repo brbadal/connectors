@@ -698,7 +698,14 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                       }}
                       onPlay={() => setPlaying(true)}
                       onPause={() => setPlaying(false)}
-                      onEnded={() => setPlaying(false)}
+                      onEnded={() => {
+                        setPlaying(false);
+                        if (videoRef.current && Number.isFinite(videoRef.current.currentTime)) {
+                          const finalT = videoRef.current.currentTime;
+                          setCurrentTime(finalT);
+                          if (finalT > 0) setDuration(finalT);
+                        }
+                      }}
                       onError={() => setVideoError(true)}
                       onClick={togglePlay}
                       style={{
@@ -740,14 +747,16 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
               </div>
 
               {/* Custom Zoom-style Video Controls */}
-              {hasRecording && !videoError && (
+              {hasRecording && !videoError && (() => {
+                const effectiveDuration = duration > 0 ? duration : Math.max(Number(record?.duration_seconds || 0), currentTime, 1);
+                return (
                 <div style={{ padding: '10px 16px', background: 'rgba(15, 23, 42, 0.94)', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <input
                     type="range"
                     min={0}
-                    max={duration || Number(record?.duration_seconds || 100)}
+                    max={effectiveDuration}
                     step={0.1}
-                    value={currentTime}
+                    value={Math.min(currentTime, effectiveDuration)}
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       setCurrentTime(val);
@@ -766,7 +775,7 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                         {playing ? <Pause size={15} /> : <Play size={15} />}
                       </button>
                       <span style={{ fontSize: 12.5, fontVariantNumeric: 'tabular-nums', color: '#E2E8F0' }}>
-                        {formatPlaybackSec(currentTime)} / {formatPlaybackSec(duration || Number(record?.duration_seconds || 0))}
+                        {formatPlaybackSec(currentTime)} / {formatPlaybackSec(effectiveDuration)}
                       </span>
                       <button type="button" className="btn-icon" style={{ color: '#E2E8F0' }} onClick={toggleMute}>
                         {muted || volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -812,7 +821,8 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
 
             {/* Right Side: Synchronized Transcript & Summary Panel (~35% desktop) */}

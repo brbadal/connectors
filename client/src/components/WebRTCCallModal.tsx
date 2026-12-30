@@ -792,6 +792,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
         resolve(blob);
       };
       try {
+        if (mr.state === 'recording' && typeof mr.requestData === 'function') {
+          mr.requestData();
+        }
         mr.stop();
       } catch {
         resolve(transcriptRecordingBlobRef.current);

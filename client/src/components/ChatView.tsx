@@ -788,6 +788,27 @@ export const ChatView: React.FC<Props> = ({
     setTimeout(() => setCopiedMsgId(null), 1800);
   };
 
+  const downloadAllAttachments = async (attachments: Attachment[]) => {
+    for (const att of attachments) {
+      const url = resolveApiUrl(att.downloadUrl || att.url);
+      try {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        const objUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objUrl;
+        a.download = att.name || 'download';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
+      } catch {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      await new Promise((r) => setTimeout(r, 180));
+    }
+  };
+
   const loadAiSummary = async () => {
     if (!activeConvId) return;
     setDrawer('ai');
@@ -2629,15 +2650,34 @@ export const ChatView: React.FC<Props> = ({
                             )}
 
                             {msg.type === 'image' && imgAttachments.length > 0 && (
-                              <div className={`image-grid ${gridClass}`}>
-                                {imgAttachments.map((att, idx) => (
-                                  <img
-                                    key={att.id || idx}
-                                    src={resolveApiUrl(att.url)}
-                                    alt={att.name}
-                                    onClick={() => setLightboxUrl(resolveApiUrl(att.url))}
-                                  />
-                                ))}
+                              <div>
+                                <div className={`image-grid ${gridClass}`}>
+                                  {imgAttachments.map((att, idx) => (
+                                    <img
+                                      key={att.id || idx}
+                                      src={resolveApiUrl(att.url)}
+                                      alt={att.name}
+                                      onClick={() => setLightboxUrl(resolveApiUrl(att.url))}
+                                    />
+                                  ))}
+                                </div>
+                                {imgAttachments.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadAllAttachments(imgAttachments)}
+                                    className="btn btn-secondary btn-sm"
+                                    style={{
+                                      marginTop: 6,
+                                      fontSize: 11.5,
+                                      padding: '4px 10px',
+                                      background: mine ? 'rgba(255,255,255,0.16)' : 'var(--bg-surface)',
+                                      color: mine ? '#FFFFFF' : 'var(--text-primary)',
+                                      border: mine ? '1px solid rgba(255,255,255,0.28)' : '1px solid var(--border-subtle)',
+                                    }}
+                                  >
+                                    <Download size={13} /> Download all ({imgAttachments.length})
+                                  </button>
+                                )}
                               </div>
                             )}
 
@@ -2654,53 +2694,72 @@ export const ChatView: React.FC<Props> = ({
                             )}
 
                             {msg.type === 'file' && msg.attachments.length > 0 && (
-                              <div
-                                style={{
-                                  display: 'grid',
-                                  gridTemplateColumns:
-                                    msg.attachments.length === 1
-                                      ? '1fr'
-                                      : 'repeat(auto-fill, minmax(195px, 1fr))',
-                                  gap: 8,
-                                  minWidth: msg.attachments.length > 1 ? 'min(440px, 55vw)' : undefined,
-                                }}
-                              >
-                                {msg.attachments.map((att, idx) => (
-                                  <a
-                                    key={att.id || idx}
-                                    href={resolveApiUrl(att.downloadUrl || att.url)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: 10,
-                                      padding: '9px 12px',
-                                      borderRadius: 9,
-                                      background: 'var(--bg-surface)',
-                                      color: 'var(--text-primary)',
-                                      border: '1px solid var(--border-subtle)',
-                                      textDecoration: 'none',
-                                      fontWeight: 600,
-                                      fontSize: 13,
-                                    }}
-                                    title={`Download ${att.name}`}
-                                  >
-                                    <FileText size={18} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
-                                    <span
+                              <div>
+                                <div
+                                  style={{
+                                    display: 'grid',
+                                    gridTemplateColumns:
+                                      msg.attachments.length === 1
+                                        ? '1fr'
+                                        : 'repeat(auto-fill, minmax(195px, 1fr))',
+                                    gap: 8,
+                                    minWidth: msg.attachments.length > 1 ? 'min(440px, 55vw)' : undefined,
+                                  }}
+                                >
+                                  {msg.attachments.map((att, idx) => (
+                                    <a
+                                      key={att.id || idx}
+                                      href={resolveApiUrl(att.downloadUrl || att.url)}
+                                      target="_blank"
+                                      rel="noreferrer"
                                       style={{
-                                        flex: 1,
-                                        minWidth: 0,
-                                        overflow: 'hidden',
-                                        textOverflow: 'ellipsis',
-                                        whiteSpace: 'nowrap',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 10,
+                                        padding: '9px 12px',
+                                        borderRadius: 9,
+                                        background: 'var(--bg-surface)',
+                                        color: 'var(--text-primary)',
+                                        border: '1px solid var(--border-subtle)',
+                                        textDecoration: 'none',
+                                        fontWeight: 600,
+                                        fontSize: 13,
                                       }}
+                                      title={`Download ${att.name}`}
                                     >
-                                      {att.name}
-                                    </span>
-                                    <Download size={15} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
-                                  </a>
-                                ))}
+                                      <FileText size={18} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
+                                      <span
+                                        style={{
+                                          flex: 1,
+                                          minWidth: 0,
+                                          overflow: 'hidden',
+                                          textOverflow: 'ellipsis',
+                                          whiteSpace: 'nowrap',
+                                        }}
+                                      >
+                                        {att.name}
+                                      </span>
+                                      <Download size={15} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
+                                    </a>
+                                  ))}
+                                </div>
+                                {msg.attachments.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadAllAttachments(msg.attachments)}
+                                    className="btn btn-secondary btn-sm"
+                                    style={{
+                                      marginTop: 6,
+                                      fontSize: 11.5,
+                                      padding: '4px 10px',
+                                      background: mine ? 'rgba(255,255,255,0.16)' : 'var(--bg-surface)',
+                                      color: mine ? '#FFFFFF' : 'var(--text-primary)',
+                                      border: mine ? '1px solid rgba(255,255,255,0.28)' : '1px solid var(--border-subtle)',
+                                    }}
+                                  >
+                                    <Download size={13} /> Download all ({msg.attachments.length})
+                                  </button>
+                                )}
                               </div>
                             )}
 

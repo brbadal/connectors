@@ -546,6 +546,29 @@ export const WebRTCCallModal: React.FC<Props> = ({
       : null;
   const speechSupported = Boolean(speechRecCtor);
 
+  const refineSpokenTranscript = (res: any): string => {
+    const alts: string[] = [];
+    for (let k = 0; k < Math.min(res.length || 0, 3); k++) {
+      const t = String(res[k]?.transcript || '').trim();
+      if (t) alts.push(t);
+    }
+    const domainTerms = /\b(wordpress|woocommerce|elementor|yoast|github|vercel|render|asana|jira|figma|webrtc|connectors|typescript|javascript)\b/i;
+    let best = alts.find((a) => domainTerms.test(a)) || alts[0] || '';
+    const phoneticFixes: Array<[RegExp, string]> = [
+      [/\b(world\s*place|word\s*place|word\s*press|ward\s*press)\b/gi, 'WordPress'],
+      [/\b(woo\s*commerce)\b/gi, 'WooCommerce'],
+      [/\b(git\s*hub)\b/gi, 'GitHub'],
+      [/\b(fig\s*ma)\b/gi, 'Figma'],
+      [/\b(web\s*rtc)\b/gi, 'WebRTC'],
+      [/\b(type\s*script)\b/gi, 'TypeScript'],
+      [/\b(java\s*script)\b/gi, 'JavaScript'],
+    ];
+    for (const [pat, rep] of phoneticFixes) {
+      best = best.replace(pat, rep);
+    }
+    return best.trim();
+  };
+
   useEffect(() => {
     const isRoomLive = session.mode === 'active' || session.mode === 'meeting';
     if (!isRoomLive || !transcriptionEnabled || transcriptionPaused || hasConsented !== true) {
@@ -570,6 +593,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
           recognition = new speechRecCtor();
           recognition.continuous = true;
           recognition.interimResults = true;
+          recognition.maxAlternatives = 3;
           recognition.lang = transcriptionLanguage || 'en-US';
           recognition.onstart = () => {
             setSpeechStatus('Listening to your microphone...');
@@ -578,7 +602,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
             let liveInterim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
               const res = ev.results[i];
-              const transcript = String(res[0]?.transcript || '').trim();
+              const transcript = refineSpokenTranscript(res);
               if (!transcript) continue;
               if (res.isFinal) {
                 setInterimText('');
@@ -604,7 +628,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
           };
           recognition.onend = () => {
             if (!stopped) {
-              window.setTimeout(startRec, 350);
+              window.setTimeout(startRec, 50);
             }
           };
           recognition.start();
@@ -689,7 +713,11 @@ export const WebRTCCallModal: React.FC<Props> = ({
         return;
       }
       mr.onstop = () => {
-        const mime = session.type === 'video' ? 'video/webm' : 'audio/webm';
+        const hasVideo = Boolean(
+          screenStreamRef.current?.getVideoTracks()[0] ||
+            localStreamRef.current?.getVideoTracks().find((t) => t.enabled)
+        );
+        const mime = hasVideo ? 'video/webm' : 'audio/webm';
         const blob = transcriptChunksRef.current.length > 0 ? new Blob(transcriptChunksRef.current, { type: mime }) : null;
         transcriptRecordingBlobRef.current = blob;
         if (blob) setHasTranscriptRecording(true);
@@ -809,6 +837,40 @@ export const WebRTCCallModal: React.FC<Props> = ({
     }
   };
 
+  const buildTranscriptMediaStream = (): MediaStream | null => {
+    const outTracks: MediaStreamTrack[] = [];
+    const screenVideo = screenStreamRef.current?.getVideoTracks()[0];
+    const localVideo = localStreamRef.current?.getVideoTracks().find((t) => t.enabled);
+    if (screenVideo) outTracks.push(screenVideo);
+    else if (localVideo) outTracks.push(localVideo);
+
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (AudioCtx) {
+        const ctx = new AudioCtx();
+        const dest = ctx.createMediaStreamDestination();
+        const allStreams = [localStreamRef.current, ...Object.values(remotePeers)].filter(Boolean) as MediaStream[];
+        let addedAudio = false;
+        for (const s of allStreams) {
+          if (s.getAudioTracks().length > 0) {
+            ctx.createMediaStreamSource(s).connect(dest);
+            addedAudio = true;
+          }
+        }
+        if (addedAudio) {
+          dest.stream.getAudioTracks().forEach((t) => outTracks.push(t));
+        }
+      }
+    } catch {
+      localStreamRef.current?.getAudioTracks().forEach((t) => outTracks.push(t));
+    }
+
+    if (outTracks.length === 0 && localStreamRef.current) {
+      return localStreamRef.current;
+    }
+    return outTracks.length > 0 ? new MediaStream(outTracks) : null;
+  };
+
   const startLiveTranscription = () => {
     setHasConsented(true);
     if (!consentListRef.current.some((c) => c.userId === currentUser.id)) {
@@ -818,11 +880,12 @@ export const WebRTCCallModal: React.FC<Props> = ({
     setTranscriptionPaused(false);
     setTranscriptionBy(currentUser.name);
 
-    // Start companion call recorder for transcription (separate from existing Record button)
-    if (localStreamRef.current && typeof MediaRecorder !== 'undefined' && (!transcriptRecorderRef.current || transcriptRecorderRef.current.state === 'inactive')) {
+    // Start companion call recorder for transcription (mixes video/screen + all participants' audio; separate from existing Record button)
+    const recStream = buildTranscriptMediaStream();
+    if (recStream && typeof MediaRecorder !== 'undefined' && (!transcriptRecorderRef.current || transcriptRecorderRef.current.state === 'inactive')) {
       try {
         transcriptChunksRef.current = [];
-        const mr = new MediaRecorder(localStreamRef.current);
+        const mr = new MediaRecorder(recStream);
         mr.ondataavailable = (e) => {
           if (e.data.size > 0) transcriptChunksRef.current.push(e.data);
         };

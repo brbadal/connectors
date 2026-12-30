@@ -570,7 +570,14 @@ export async function exportVideoWithTranscriptWebm(
   }
 
   const chunks: Blob[] = [];
-  const recorder = new MediaRecorder(outStream, { mimeType: 'video/webm' });
+  const preferredMime = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find((m) =>
+    MediaRecorder.isTypeSupported(m)
+  );
+  const recorder = new MediaRecorder(outStream, {
+    ...(preferredMime ? { mimeType: preferredMime } : {}),
+    audioBitsPerSecond: 128000,
+    videoBitsPerSecond: 1500000,
+  });
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) chunks.push(e.data);
   };

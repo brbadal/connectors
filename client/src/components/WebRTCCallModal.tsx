@@ -124,6 +124,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   screenSharingRef.current = screenSharing;
   const transcriptCanvasTimerRef = useRef<number | null>(null);
   const transcriptVideoElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+  const transcriptAudioCtxRef = useRef<AudioContext | null>(null);
 
   // When caller is on the outgoing ring screen and callee accepts, enter active room and queue WebRTC offer
   useEffect(() => {
@@ -845,6 +846,12 @@ export const WebRTCCallModal: React.FC<Props> = ({
       } catch {}
     });
     transcriptVideoElsRef.current.clear();
+    if (transcriptAudioCtxRef.current) {
+      try {
+        void transcriptAudioCtxRef.current.close();
+      } catch {}
+      transcriptAudioCtxRef.current = null;
+    }
   };
 
   const stopTranscriptRecorder = (): Promise<Blob | null> =>
@@ -1185,13 +1192,27 @@ export const WebRTCCallModal: React.FC<Props> = ({
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (AudioCtx) {
-        const ctx = new AudioCtx();
+        let ctx: AudioContext;
+        try {
+          ctx = new AudioCtx({ sampleRate: 48000 });
+        } catch {
+          ctx = new AudioCtx();
+        }
+        transcriptAudioCtxRef.current = ctx;
+        if (ctx.state === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
         const dest = ctx.createMediaStreamDestination();
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -16;
+        compressor.ratio.value = 4;
+        compressor.connect(dest);
+
         const allStreams = [localStreamRef.current, ...Object.values(remotePeersRef.current)].filter(Boolean) as MediaStream[];
         let addedAudio = false;
         for (const s of allStreams) {
           if (s.getAudioTracks().length > 0) {
-            ctx.createMediaStreamSource(s).connect(dest);
+            ctx.createMediaStreamSource(s).connect(compressor);
             addedAudio = true;
           }
         }
@@ -1223,7 +1244,14 @@ export const WebRTCCallModal: React.FC<Props> = ({
     if (recStream && typeof MediaRecorder !== 'undefined' && (!transcriptRecorderRef.current || transcriptRecorderRef.current.state === 'inactive')) {
       try {
         transcriptChunksRef.current = [];
-        const mr = new MediaRecorder(recStream);
+        const preferredMime = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find((m) =>
+          MediaRecorder.isTypeSupported(m)
+        );
+        const mr = new MediaRecorder(recStream, {
+          ...(preferredMime ? { mimeType: preferredMime } : {}),
+          audioBitsPerSecond: 128000,
+          videoBitsPerSecond: 1200000,
+        });
         mr.ondataavailable = (e) => {
           if (e.data.size > 0) transcriptChunksRef.current.push(e.data);
         };

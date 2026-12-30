@@ -89,6 +89,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [interimText, setInterimText] = useState('');
   const [speechStatus, setSpeechStatus] = useState<string | null>(null);
   const [autoDownloadOnEnd, setAutoDownloadOnEnd] = useState(true);
+  const [hasTranscriptRecording, setHasTranscriptRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [expandedTileId, setExpandedTileId] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
@@ -101,6 +102,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
+  const transcriptRecorderRef = useRef<MediaRecorder | null>(null);
+  const transcriptChunksRef = useRef<Blob[]>([]);
+  const transcriptRecordingBlobRef = useRef<Blob | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pendingOfferPeersRef = useRef<string[]>([]);
   const callStartedAtRef = useRef<string>(new Date().toISOString());
@@ -676,11 +680,31 @@ export const WebRTCCallModal: React.FC<Props> = ({
     });
   };
 
-  const finalizeAiMeeting = async () => {
-    if (finalizedRef.current || segmentsRef.current.length === 0) return;
-    finalizedRef.current = true;
+  const stopTranscriptRecorder = (): Promise<Blob | null> =>
+    new Promise((resolve) => {
+      const mr = transcriptRecorderRef.current;
+      if (!mr || mr.state === 'inactive') {
+        resolve(transcriptRecordingBlobRef.current);
+        return;
+      }
+      mr.onstop = () => {
+        const mime = session.type === 'video' ? 'video/webm' : 'audio/webm';
+        const blob = transcriptChunksRef.current.length > 0 ? new Blob(transcriptChunksRef.current, { type: mime }) : null;
+        transcriptRecordingBlobRef.current = blob;
+        if (blob) setHasTranscriptRecording(true);
+        transcriptRecorderRef.current = null;
+        resolve(blob);
+      };
+      try {
+        mr.stop();
+      } catch {
+        resolve(transcriptRecordingBlobRef.current);
+      }
+    });
 
-    if (autoDownloadOnEnd) {
+  const downloadTranscriptAndRecording = async () => {
+    const baseName = (session.title || 'meeting').replace(/[^a-z0-9-_]+/gi, '_');
+    if (segmentsRef.current.length > 0) {
       const txt = segmentsRef.current
         .map(
           (s) =>
@@ -691,11 +715,33 @@ export const WebRTCCallModal: React.FC<Props> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${(session.title || 'meeting').replace(/[^a-z0-9-_]+/gi, '_')}_transcript.txt`;
+      a.download = `${baseName}_transcript.txt`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+    const recBlob = await stopTranscriptRecorder();
+    if (recBlob && recBlob.size > 0) {
+      const url = URL.createObjectURL(recBlob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${baseName}_recording.webm`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+  };
+
+  const finalizeAiMeeting = async () => {
+    const recBlob = await stopTranscriptRecorder();
+    if (finalizedRef.current) return;
+    if (segmentsRef.current.length === 0 && !recBlob) return;
+    finalizedRef.current = true;
+
+    if (autoDownloadOnEnd) {
+      await downloadTranscriptAndRecording();
     }
 
     const partIds = Array.from(new Set([currentUser.id, ...session.targetUserIds, ...Object.keys(remotePeers)]));
@@ -770,6 +816,23 @@ export const WebRTCCallModal: React.FC<Props> = ({
     setTranscriptionEnabled(true);
     setTranscriptionPaused(false);
     setTranscriptionBy(currentUser.name);
+
+    // Start companion call recorder for transcription (separate from existing Record button)
+    if (localStreamRef.current && typeof MediaRecorder !== 'undefined' && (!transcriptRecorderRef.current || transcriptRecorderRef.current.state === 'inactive')) {
+      try {
+        transcriptChunksRef.current = [];
+        const mr = new MediaRecorder(localStreamRef.current);
+        mr.ondataavailable = (e) => {
+          if (e.data.size > 0) transcriptChunksRef.current.push(e.data);
+        };
+        mr.start(1000);
+        transcriptRecorderRef.current = mr;
+        setHasTranscriptRecording(true);
+      } catch {
+        // ignore if MediaRecorder is unsupported for current stream
+      }
+    }
+
     getSocket()?.emit('ai:transcription-consent', {
       callId: session.callId,
       meetingCode: session.meetingCode,
@@ -787,6 +850,12 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const toggleTranscriptionPause = () => {
     const nextPaused = !transcriptionPaused;
     setTranscriptionPaused(nextPaused);
+    try {
+      if (transcriptRecorderRef.current) {
+        if (nextPaused && transcriptRecorderRef.current.state === 'recording') transcriptRecorderRef.current.pause();
+        else if (!nextPaused && transcriptRecorderRef.current.state === 'paused') transcriptRecorderRef.current.resume();
+      }
+    } catch {}
     getSocket()?.emit('ai:transcription-state', {
       callId: session.callId,
       meetingCode: session.meetingCode,
@@ -797,6 +866,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   };
 
   const stopLiveTranscription = () => {
+    void stopTranscriptRecorder();
     setTranscriptionEnabled(false);
     setTranscriptionPaused(false);
     setTranscriptionBy(null);
@@ -1449,7 +1519,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
                   speechStatus={speechStatus}
                   interimText={interimText}
                   autoDownloadOnEnd={autoDownloadOnEnd}
+                  hasRecording={hasTranscriptRecording}
                   onToggleAutoDownload={() => setAutoDownloadOnEnd((v) => !v)}
+                  onDownloadRecordingAndTranscript={() => void downloadTranscriptAndRecording()}
                   onAddManualSegment={(txt) => emitAndAppendSegment(txt)}
                   onStartTranscription={startLiveTranscription}
                   onTogglePause={toggleTranscriptionPause}

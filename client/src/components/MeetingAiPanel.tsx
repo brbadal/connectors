@@ -70,7 +70,9 @@ interface Props {
   speechStatus?: string | null;
   interimText?: string;
   autoDownloadOnEnd?: boolean;
+  hasRecording?: boolean;
   onToggleAutoDownload?: () => void;
+  onDownloadRecordingAndTranscript?: () => void;
   onAddManualSegment?: (text: string) => void;
   onStartTranscription: () => void;
   onTogglePause: () => void;
@@ -98,7 +100,9 @@ export const MeetingAiPanel: React.FC<Props> = ({
   speechStatus,
   interimText,
   autoDownloadOnEnd = true,
+  hasRecording = false,
   onToggleAutoDownload,
+  onDownloadRecordingAndTranscript,
   onAddManualSegment,
   onStartTranscription,
   onTogglePause,
@@ -340,8 +344,18 @@ export const MeetingAiPanel: React.FC<Props> = ({
         {onToggleAutoDownload && (
           <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#CBD5E1', cursor: 'pointer' }}>
             <input type="checkbox" checked={autoDownloadOnEnd} onChange={onToggleAutoDownload} />
-            Auto-download transcript (.txt) when call ends
+            Auto-download transcript &amp; recording on call end
           </label>
+        )}
+        {hasRecording && onDownloadRecordingAndTranscript && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ background: 'rgba(16, 185, 129, 0.2)', color: '#6EE7B7', fontSize: 11.5 }}
+            onClick={onDownloadRecordingAndTranscript}
+          >
+            <Download size={12} /> Download Recording + Transcript
+          </button>
         )}
       </div>
 

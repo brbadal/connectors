@@ -363,6 +363,10 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
 
   const handleDownloadVideoWithTranscript = async () => {
     if (!record || !hasRecording) return;
+    if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
+      setPlaying(false);
+    }
     setRenderingWebmPct(0);
     setShowDownloadMenu(false);
     try {

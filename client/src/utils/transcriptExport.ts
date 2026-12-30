@@ -552,13 +552,19 @@ export async function exportVideoWithTranscriptWebm(
   };
 
   const outStream = canvas.captureStream(24);
+  let audioCtx: AudioContext | null = null;
   try {
-    const cap = (video as any).captureStream?.() || (video as any).mozCaptureStream?.();
-    if (cap) {
-      cap.getAudioTracks().forEach((t: MediaStreamTrack) => outStream.addTrack(t));
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (AudioCtx) {
+      audioCtx = new AudioCtx();
+      const src = audioCtx.createMediaElementSource(video);
+      const dest = audioCtx.createMediaStreamDestination();
+      // Connect only to MediaStreamDestination (not audioCtx.destination) so rendering is silent on speakers
+      src.connect(dest);
+      dest.stream.getAudioTracks().forEach((t) => outStream.addTrack(t));
     }
   } catch {
-    // ignore if audio capture from element is restricted
+    video.muted = true;
   }
 
   const chunks: Blob[] = [];
@@ -673,6 +679,11 @@ export async function exportVideoWithTranscriptWebm(
   });
 
   URL.revokeObjectURL(objUrl);
+  if (audioCtx) {
+    try {
+      await audioCtx.close();
+    } catch {}
+  }
   if (onProgress) onProgress(100);
   triggerBlobDownload(new Blob(chunks, { type: 'video/webm' }), `${safeFileBase(meta.title)}_with_transcript.webm`);
 }

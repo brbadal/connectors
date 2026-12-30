@@ -311,7 +311,55 @@ export const api = {
     durationSeconds: number;
     segments: Array<{ id?: string; speakerId?: string; speakerName: string; text: string; language?: string; timestampMs: number }>;
     consentList?: Array<{ userId: string; name: string; consentedAt: string }>;
-  }) => request<{ id: string; overview: string }>('/meeting-ai/finalize', { method: 'POST', body: JSON.stringify(payload) }),
+    hasRecording?: boolean;
+  }) =>
+    request<{ id: string; overview: string; recordingStatus?: string; transcriptStatus?: string }>('/meeting-ai/finalize', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadMeetingRecording: (
+    id: string,
+    blob: Blob,
+    filename: string,
+    onProgress?: (percent: number) => void
+  ): Promise<{ ok: boolean; recordingUrl: string; recordingMime: string; recordingSize: number; recordingStatus: string }> => {
+    const fd = new FormData();
+    fd.append('recording', blob, filename);
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE}/api/meeting-ai/history/${id}/recording`);
+      const token = getToken();
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+          else reject(new Error(data.error || `Recording upload failed (${xhr.status})`));
+        } catch {
+          reject(new Error(`Recording upload failed (${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error while uploading recording'));
+      xhr.send(fd);
+    });
+  },
+  getMeetingRecordingStreamUrl: (id: string, download = false): string => {
+    const token = getToken() || '';
+    const base = resolveApiUrl(`/api/meeting-ai/history/${id}/recording/stream`);
+    const sep = base.includes('?') ? '&' : '?';
+    return `${base}${sep}token=${encodeURIComponent(token)}${download ? '&download=1' : ''}`;
+  },
+  updateMeetingTranscript: (
+    id: string,
+    updates: Array<{ id: string; text?: string; speakerName?: string }>
+  ) => request<{ ok: boolean }>(`/meeting-ai/history/${id}/transcript`, { method: 'PATCH', body: JSON.stringify({ updates }) }),
+  retryMeetingTranscript: (id: string) =>
+    request<{ ok: boolean; count?: number; error?: string }>(`/meeting-ai/history/${id}/retry-transcript`, { method: 'POST' }),
   getMeetingHistory: (q = '', type = 'all') =>
     request<{ records: any[] }>(`/meeting-ai/history?q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`),
   getMeetingHistoryDetail: (id: string) =>

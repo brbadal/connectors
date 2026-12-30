@@ -357,6 +357,14 @@ export async function initSchema(): Promise<void> {
     "ALTER TABLE conversation_members ADD COLUMN request_status TEXT NOT NULL DEFAULT 'accepted'",
     "ALTER TABLE users ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE conversations ADD COLUMN avatar_url TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meeting_records ADD COLUMN recording_url TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meeting_records ADD COLUMN recording_mime TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meeting_records ADD COLUMN recording_size INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE meeting_records ADD COLUMN recording_status TEXT NOT NULL DEFAULT 'none'",
+    "ALTER TABLE meeting_records ADD COLUMN transcript_status TEXT NOT NULL DEFAULT 'none'",
+    "ALTER TABLE meeting_records ADD COLUMN transcript_edited INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE meeting_transcripts ADD COLUMN is_edited INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE meeting_transcripts ADD COLUMN original_text_encrypted TEXT NOT NULL DEFAULT ''",
   ];
   for (const stmt of alterCols) {
     try {

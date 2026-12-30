@@ -19,6 +19,7 @@ import { SettingsView } from './components/SettingsView';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
 import { NewConversationModal } from './components/NewConversationModal';
 import { WebRTCCallModal, type ActiveCallSession } from './components/WebRTCCallModal';
+import { MeetingRecordingPlayerModal, type PostMeetingProcessingState } from './components/MeetingRecordingPlayerModal';
 import type { AppNotification, Conversation, NavSection, PresenceStatus, User } from './types';
 
 export const App: React.FC = () => {
@@ -46,6 +47,8 @@ export const App: React.FC = () => {
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [showNewChat, setShowNewChat] = useState(false);
   const [callSession, setCallSession] = useState<ActiveCallSession | null>(null);
+  const [postMeetingRecordId, setPostMeetingRecordId] = useState<string | null>(null);
+  const [postMeetingProcessing, setPostMeetingProcessing] = useState<PostMeetingProcessingState | null>(null);
   const [activeJoinableCalls, setActiveJoinableCalls] = useState<
     Array<{ callId: string; type: 'audio' | 'video'; participants: string[]; joinedCount: number; groupConvId?: string }>
   >([]);
@@ -53,6 +56,36 @@ export const App: React.FC = () => {
   const e2eeKeyRef = useRef<CryptoKey | null>(null);
   const usersRef = useRef<User[]>([]);
   const convsRef = useRef<Conversation[]>([]);
+
+  useEffect(() => {
+    const onProcessing = (e: Event) => {
+      const detail = (e as CustomEvent<PostMeetingProcessingState>).detail;
+      if (!detail) return;
+      setPostMeetingRecordId(null);
+      setPostMeetingProcessing(detail);
+    };
+    const onProgress = (e: Event) => {
+      const pct = (e as CustomEvent<{ pct: number }>).detail?.pct;
+      if (typeof pct === 'number') {
+        setPostMeetingProcessing((prev) => (prev ? { ...prev, uploadProgress: pct } : prev));
+      }
+    };
+    const onReady = (e: Event) => {
+      const recId = (e as CustomEvent<{ recordId: string }>).detail?.recordId;
+      if (recId) {
+        setPostMeetingProcessing(null);
+        setPostMeetingRecordId(recId);
+      }
+    };
+    window.addEventListener('connectors:meeting-processing', onProcessing);
+    window.addEventListener('connectors:meeting-upload-progress', onProgress);
+    window.addEventListener('connectors:meeting-ready', onReady);
+    return () => {
+      window.removeEventListener('connectors:meeting-processing', onProcessing);
+      window.removeEventListener('connectors:meeting-upload-progress', onProgress);
+      window.removeEventListener('connectors:meeting-ready', onReady);
+    };
+  }, []);
 
   useEffect(() => {
     e2eeKeyRef.current = e2eePrivateKey;
@@ -477,6 +510,17 @@ export const App: React.FC = () => {
           allUsers={allUsers}
           onClose={() => setCallSession(null)}
           onUpdateSession={setCallSession}
+        />
+      )}
+
+      {(postMeetingRecordId || postMeetingProcessing) && (
+        <MeetingRecordingPlayerModal
+          recordId={postMeetingRecordId}
+          processingState={postMeetingProcessing}
+          onClose={() => {
+            setPostMeetingRecordId(null);
+            setPostMeetingProcessing(null);
+          }}
         />
       )}
 

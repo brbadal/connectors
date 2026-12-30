@@ -12,8 +12,12 @@ import {
   Edit3,
   Plus,
   X,
+  Play,
+  Video,
 } from 'lucide-react';
 import { api } from '../services/api';
+import { MeetingRecordingPlayerModal } from './MeetingRecordingPlayerModal';
+import { exportTranscriptTxt } from '../utils/transcriptExport';
 
 interface MeetingRecordSummary {
   id: string;
@@ -31,6 +35,10 @@ interface MeetingRecordSummary {
   pending_questions: Array<{ id: string; text: string; speakerName: string; timestampMs: number }>;
   next_steps: string[];
   retention_days: number;
+  recording_url?: string;
+  recording_status?: string;
+  transcript_status?: string;
+  transcript_edited?: boolean;
 }
 
 export const MeetingHistoryPanel: React.FC = () => {
@@ -44,6 +52,7 @@ export const MeetingHistoryPanel: React.FC = () => {
   const [editingOverview, setEditingOverview] = useState(false);
   const [overviewDraft, setOverviewDraft] = useState('');
   const [shareMsg, setShareMsg] = useState<string | null>(null);
+  const [playbackRecordId, setPlaybackRecordId] = useState<string | null>(null);
 
   const loadHistory = async () => {
     setLoading(true);
@@ -206,6 +215,45 @@ export const MeetingHistoryPanel: React.FC = () => {
               <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--brand-primary)' }}>
                 {r.action_items.length} action item(s) • {r.decisions.length} decision(s)
               </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }} onClick={(e) => e.stopPropagation()}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  style={{ fontSize: 11.5, padding: '4px 9px' }}
+                  onClick={() => setPlaybackRecordId(r.id)}
+                >
+                  <Play size={12} /> {r.recording_status === 'ready' ? 'View Recording' : 'View Transcript'}
+                </button>
+                {r.recording_status === 'ready' && (
+                  <a
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: 11.5, padding: '4px 9px', textDecoration: 'none' }}
+                    href={api.getMeetingRecordingStreamUrl(r.id, true)}
+                    download
+                  >
+                    <Download size={12} /> Recording
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ fontSize: 11.5, padding: '4px 9px' }}
+                  onClick={async () => {
+                    const d = await api.getMeetingHistoryDetail(r.id);
+                    exportTranscriptTxt(
+                      {
+                        title: d.record.title,
+                        startedAt: d.record.started_at,
+                        durationSeconds: Number(d.record.duration_seconds || 0),
+                        participants: d.record.participants || [],
+                      },
+                      d.transcript || []
+                    );
+                  }}
+                >
+                  <Download size={12} /> Transcript
+                </button>
+              </div>
             </button>
           ))}
         </div>
@@ -232,6 +280,16 @@ export const MeetingHistoryPanel: React.FC = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 {detail && (
                   <>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        setPlaybackRecordId(detail.record.id);
+                        setSelectedId(null);
+                      }}
+                    >
+                      <Video size={14} /> Open Synced Player
+                    </button>
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"
@@ -499,6 +557,14 @@ export const MeetingHistoryPanel: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {playbackRecordId && (
+        <MeetingRecordingPlayerModal
+          recordId={playbackRecordId}
+          onClose={() => setPlaybackRecordId(null)}
+          onRecordUpdated={() => void loadHistory()}
+        />
       )}
     </div>
   );

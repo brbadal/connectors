@@ -1,11 +1,108 @@
 import { Router } from 'express';
 import multer from 'multer';
+import path from 'node:path';
+import fs from 'node:fs';
 import { v4 as uuid } from 'uuid';
-import { db } from '../db/database.js';
-import { requireAuth, type AuthenticatedRequest } from '../utils/auth.js';
+import { db, uploadRoot } from '../db/database.js';
+import { requireAuth, verifyToken, type AuthenticatedRequest } from '../utils/auth.js';
 import { encryptTranscript, decryptTranscript } from '../utils/transcriptCrypto.js';
 
 const router = Router();
+const recordingsDir = path.join(uploadRoot, 'recordings');
+
+const recordingStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    fs.mkdirSync(recordingsDir, { recursive: true });
+    cb(null, recordingsDir);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname) || '.webm';
+    const safeId = String(req.params.id || 'rec').replace(/[^a-zA-Z0-9_-]/g, '');
+    cb(null, `${safeId}-${Date.now()}${ext}`);
+  },
+});
+
+const recordingUpload = multer({
+  storage: recordingStorage,
+  limits: { fileSize: 500 * 1024 * 1024 },
+});
+
+// Stream or download meeting recording (supports HTTP Range requests + ?token= for <video> and <a download>)
+router.get('/history/:id/recording/stream', async (req, res) => {
+  const header = req.headers.authorization || '';
+  const rawToken = header.startsWith('Bearer ')
+    ? header.slice(7).trim()
+    : String(req.query.token || '').trim();
+  if (!rawToken) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  const payload = verifyToken(rawToken);
+  if (!payload) {
+    res.status(401).json({ error: 'Invalid or expired token' });
+    return;
+  }
+
+  const id = String(req.params.id);
+  const rec = await db.get<Record<string, unknown>>('SELECT * FROM meeting_records WHERE id = ?', id);
+  if (!rec) {
+    res.status(404).json({ error: 'Meeting record not found' });
+    return;
+  }
+  const participants = JSON.parse(String(rec.participants || '[]')) as Array<{ id: string }>;
+  const hasAccess = rec.host_id === payload.userId || participants.some((p) => p.id === payload.userId);
+  if (!hasAccess) {
+    res.status(403).json({ error: 'Unauthorized to access this recording' });
+    return;
+  }
+
+  const fileName = String(rec.recording_url || '');
+  if (!fileName) {
+    res.status(404).json({ error: 'Recording not available' });
+    return;
+  }
+  const fullPath = path.resolve(recordingsDir, path.basename(fileName));
+  if (!fullPath.startsWith(path.resolve(recordingsDir)) || !fs.existsSync(fullPath)) {
+    res.status(404).json({ error: 'Recording file not found' });
+    return;
+  }
+
+  const stat = fs.statSync(fullPath);
+  const fileSize = stat.size;
+  const mime = String(rec.recording_mime || 'video/webm');
+  const ext = path.extname(fullPath) || '.webm';
+  const safeTitle = String(rec.title || 'meeting').replace(/[^a-z0-9-_]+/gi, '_');
+
+  if (req.query.download === '1') {
+    res.setHeader('Content-Disposition', `attachment; filename="${safeTitle}_recording${ext}"`);
+  }
+  res.setHeader('Accept-Ranges', 'bytes');
+
+  const range = req.headers.range;
+  if (range) {
+    const parts = range.replace(/bytes=/, '').split('-');
+    const start = parseInt(parts[0], 10);
+    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    if (Number.isNaN(start) || start >= fileSize || end >= fileSize) {
+      res.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
+      return;
+    }
+    const chunkSize = end - start + 1;
+    res.writeHead(206, {
+      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+      'Content-Length': chunkSize,
+      'Content-Type': mime,
+    });
+    fs.createReadStream(fullPath, { start, end }).pipe(res);
+  } else {
+    res.writeHead(200, {
+      'Content-Length': fileSize,
+      'Content-Type': mime,
+    });
+    fs.createReadStream(fullPath).pipe(res);
+  }
+});
+
 router.use(requireAuth);
 
 const audioUpload = multer({
@@ -385,6 +482,7 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
     segments,
     consentList,
     retentionDays,
+    hasRecording,
   } = req.body as {
     roomId?: string;
     meetingCode?: string;
@@ -398,6 +496,7 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
     segments?: TranscriptSegmentInput[];
     consentList?: Array<{ userId: string; name: string; consentedAt: string }>;
     retentionDays?: number;
+    hasRecording?: boolean;
   };
 
   const rId = roomId || meetingCode || `room-${uuid().slice(0, 8)}`;
@@ -410,6 +509,9 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
     partList.map((p) => p.name)
   );
 
+  const recordingStatus = hasRecording ? 'processing' : 'none';
+  const transcriptStatus = segList.length > 0 ? 'ready' : 'none';
+
   // Reuse existing record for same roomId if already finalized by another participant
   const existing = await db.get<{ id: string; host_id: string }>('SELECT id, host_id FROM meeting_records WHERE room_id = ?', rId);
   const recordId = existing?.id || `mrec-${uuid().slice(0, 8)}`;
@@ -418,7 +520,10 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
     await db.run(
       `UPDATE meeting_records SET
         ended_at = ?, duration_seconds = ?, overview = ?, discussion_points = ?,
-        decisions = ?, action_items = ?, pending_questions = ?, next_steps = ?, updated_at = ?
+        decisions = ?, action_items = ?, pending_questions = ?, next_steps = ?,
+        transcript_status = CASE WHEN ? != 'none' THEN ? ELSE transcript_status END,
+        recording_status = CASE WHEN ? = 'processing' AND recording_status = 'none' THEN 'processing' ELSE recording_status END,
+        updated_at = ?
        WHERE id = ?`,
       endedAt || now,
       durationSeconds || 0,
@@ -428,6 +533,9 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
       JSON.stringify(analyzed.actionItems),
       JSON.stringify(analyzed.pendingQuestions),
       JSON.stringify(analyzed.nextSteps),
+      transcriptStatus,
+      transcriptStatus,
+      recordingStatus,
       now,
       recordId
     );
@@ -435,8 +543,9 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
     await db.run(
       `INSERT INTO meeting_records
        (id, room_id, meeting_code, title, call_type, is_group, host_id, participants, started_at, ended_at, duration_seconds,
-        overview, discussion_points, decisions, action_items, pending_questions, next_steps, retention_days, transcription_consent, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        overview, discussion_points, decisions, action_items, pending_questions, next_steps, retention_days, transcription_consent,
+        recording_status, transcript_status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       recordId,
       rId,
       meetingCode || '',
@@ -456,6 +565,8 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
       JSON.stringify(analyzed.nextSteps),
       retentionDays || 90,
       JSON.stringify(consentList || []),
+      recordingStatus,
+      transcriptStatus,
       now,
       now
     );
@@ -477,8 +588,59 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
     }
   }
 
-  res.status(201).json({ id: recordId, ...analyzed });
+  res.status(201).json({ id: recordId, recordingStatus, transcriptStatus, ...analyzed });
 });
+
+// Upload meeting recording file (audio/video) for an existing meeting record
+router.post(
+  '/history/:id/recording',
+  (req, res, next) => {
+    recordingUpload.single('recording')(req, res, (err: any) => {
+      if (err) {
+        res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: err.message || 'Recording upload failed' });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: AuthenticatedRequest, res) => {
+    const id = String(req.params.id);
+    const rec = await db.get<Record<string, unknown>>('SELECT * FROM meeting_records WHERE id = ?', id);
+    if (!rec) {
+      res.status(404).json({ error: 'Meeting record not found' });
+      return;
+    }
+    if (!canAccessRecord(rec, req.userId!)) {
+      res.status(403).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (!req.file) {
+      await db.run("UPDATE meeting_records SET recording_status = 'failed', updated_at = ? WHERE id = ?", new Date().toISOString(), id);
+      res.status(400).json({ error: 'No recording file uploaded' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    await db.run(
+      `UPDATE meeting_records SET
+        recording_url = ?, recording_mime = ?, recording_size = ?, recording_status = 'ready', updated_at = ?
+       WHERE id = ?`,
+      req.file.filename,
+      req.file.mimetype || 'video/webm',
+      req.file.size,
+      now,
+      id
+    );
+
+    res.json({
+      ok: true,
+      recordingUrl: `/api/meeting-ai/history/${id}/recording/stream`,
+      recordingMime: req.file.mimetype || 'video/webm',
+      recordingSize: req.file.size,
+      recordingStatus: 'ready',
+    });
+  }
+);
 
 // List authorized Meeting History (with search & filters)
 router.get('/history', async (req: AuthenticatedRequest, res) => {
@@ -517,6 +679,12 @@ router.get('/history', async (req: AuthenticatedRequest, res) => {
         pending_questions: pendingQuestions,
         next_steps: nextSteps,
         retention_days: Number(r.retention_days || 90),
+        recording_url: r.recording_url ? `/api/meeting-ai/history/${r.id}/recording/stream` : '',
+        recording_mime: String(r.recording_mime || ''),
+        recording_size: Number(r.recording_size || 0),
+        recording_status: String(r.recording_status || (r.recording_url ? 'ready' : 'none')),
+        transcript_status: String(r.transcript_status || 'ready'),
+        transcript_edited: Boolean(r.transcript_edited),
       };
     })
     .filter((r) => {
@@ -558,16 +726,36 @@ router.get('/history/:id', async (req: AuthenticatedRequest, res) => {
     id
   );
 
+  const rawParticipants = JSON.parse(String(rec.participants || '[]')) as Array<{ id: string; name: string }>;
+  const enrichedParticipants = await Promise.all(
+    rawParticipants.map(async (p) => {
+      const u = p.id
+        ? await db.get<{ avatar_url?: string; avatar_color?: string }>('SELECT avatar_url, avatar_color FROM users WHERE id = ?', p.id)
+        : undefined;
+      return {
+        ...p,
+        avatar_url: u?.avatar_url || '',
+        avatar_color: u?.avatar_color || '#2B6CB0',
+      };
+    })
+  );
+
   res.json({
     record: {
       ...rec,
       is_group: Boolean(rec.is_group),
-      participants: JSON.parse(String(rec.participants || '[]')),
+      participants: enrichedParticipants,
       discussion_points: JSON.parse(String(rec.discussion_points || '[]')),
       decisions: JSON.parse(String(rec.decisions || '[]')),
       action_items: JSON.parse(String(rec.action_items || '[]')),
       pending_questions: JSON.parse(String(rec.pending_questions || '[]')),
       next_steps: JSON.parse(String(rec.next_steps || '[]')),
+      recording_url: rec.recording_url ? `/api/meeting-ai/history/${id}/recording/stream` : '',
+      recording_mime: String(rec.recording_mime || ''),
+      recording_size: Number(rec.recording_size || 0),
+      recording_status: String(rec.recording_status || (rec.recording_url ? 'ready' : 'none')),
+      transcript_status: String(rec.transcript_status || (trRows.length > 0 ? 'ready' : 'none')),
+      transcript_edited: Boolean(rec.transcript_edited),
     },
     transcript: trRows.map((t) => ({
       id: t.id,
@@ -576,9 +764,143 @@ router.get('/history/:id', async (req: AuthenticatedRequest, res) => {
       text: decryptTranscript(String(t.text_encrypted || '')),
       language: t.language,
       timestampMs: Number(t.timestamp_ms),
+      isEdited: Boolean(t.is_edited),
     })),
     tasks,
   });
+});
+
+// Edit transcript segment text or speaker name (preserves timestamp_ms for video synchronization)
+router.patch('/history/:id/transcript', async (req: AuthenticatedRequest, res) => {
+  const id = String(req.params.id);
+  const rec = await db.get<Record<string, unknown>>('SELECT * FROM meeting_records WHERE id = ?', id);
+  if (!rec) {
+    res.status(404).json({ error: 'Meeting record not found' });
+    return;
+  }
+  if (!canAccessRecord(rec, req.userId!)) {
+    res.status(403).json({ error: 'Unauthorized' });
+    return;
+  }
+
+  const { updates } = req.body as {
+    updates?: Array<{ id: string; text?: string; speakerName?: string }>;
+  };
+  if (!Array.isArray(updates) || updates.length === 0) {
+    res.status(400).json({ error: 'No transcript updates provided' });
+    return;
+  }
+
+  for (const upd of updates) {
+    const seg = await db.get<Record<string, unknown>>(
+      'SELECT * FROM meeting_transcripts WHERE id = ? AND meeting_record_id = ?',
+      upd.id,
+      id
+    );
+    if (!seg) continue;
+    const origEnc = String(seg.original_text_encrypted || '') || String(seg.text_encrypted || '');
+    const nextEnc = upd.text !== undefined ? encryptTranscript(upd.text.trim()) : String(seg.text_encrypted || '');
+    const nextSpeaker = upd.speakerName !== undefined ? upd.speakerName.trim() || String(seg.speaker_name) : String(seg.speaker_name);
+    await db.run(
+      `UPDATE meeting_transcripts SET
+        text_encrypted = ?, speaker_name = ?, is_edited = 1, original_text_encrypted = ?
+       WHERE id = ?`,
+      nextEnc,
+      nextSpeaker,
+      origEnc,
+      upd.id
+    );
+  }
+
+  await db.run('UPDATE meeting_records SET transcript_edited = 1, updated_at = ? WHERE id = ?', new Date().toISOString(), id);
+  res.json({ ok: true });
+});
+
+// Retry transcription from saved recording without regenerating the recording
+router.post('/history/:id/retry-transcript', async (req: AuthenticatedRequest, res) => {
+  const id = String(req.params.id);
+  const rec = await db.get<Record<string, unknown>>('SELECT * FROM meeting_records WHERE id = ?', id);
+  if (!rec) {
+    res.status(404).json({ error: 'Meeting record not found' });
+    return;
+  }
+  if (!canAccessRecord(rec, req.userId!)) {
+    res.status(403).json({ error: 'Unauthorized' });
+    return;
+  }
+
+  const fileName = String(rec.recording_url || '');
+  const fullPath = fileName ? path.resolve(recordingsDir, path.basename(fileName)) : '';
+  if (!fileName || !fullPath || !fs.existsSync(fullPath)) {
+    res.status(400).json({ error: 'No recording file available to transcribe' });
+    return;
+  }
+
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) {
+    res.status(400).json({ error: 'Server speech-to-text API key (OPENAI_API_KEY) is not configured for offline re-transcription.' });
+    return;
+  }
+
+  await db.run("UPDATE meeting_records SET transcript_status = 'processing', updated_at = ? WHERE id = ?", new Date().toISOString(), id);
+
+  try {
+    const buf = fs.readFileSync(fullPath);
+    const fd = new FormData();
+    fd.append('file', new Blob([buf], { type: String(rec.recording_mime || 'video/webm') }), path.basename(fullPath));
+    fd.append('model', 'whisper-1');
+    fd.append('response_format', 'verbose_json');
+    const resp = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: fd,
+    });
+    if (!resp.ok) {
+      await db.run("UPDATE meeting_records SET transcript_status = 'failed', updated_at = ? WHERE id = ?", new Date().toISOString(), id);
+      res.status(502).json({ error: 'Speech-to-text provider returned an error' });
+      return;
+    }
+    const data = (await resp.json()) as {
+      text?: string;
+      segments?: Array<{ start: number; text: string }>;
+    };
+    const startedMs = new Date(String(rec.started_at || Date.now())).getTime();
+    const segs = Array.isArray(data.segments) && data.segments.length > 0
+      ? data.segments
+      : data.text
+        ? [{ start: 0, text: data.text }]
+        : [];
+
+    await db.run('DELETE FROM meeting_transcripts WHERE meeting_record_id = ?', id);
+    const now = new Date().toISOString();
+    for (let i = 0; i < segs.length; i++) {
+      const s = segs[i];
+      if (!s.text?.trim()) continue;
+      await db.run(
+        `INSERT INTO meeting_transcripts (id, meeting_record_id, room_id, speaker_id, speaker_name, text_encrypted, language, timestamp_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `tr-${uuid().slice(0, 8)}`,
+        id,
+        String(rec.room_id),
+        'speaker-1',
+        'Speaker 1',
+        encryptTranscript(s.text.trim()),
+        'en-US',
+        startedMs + Math.round((s.start || 0) * 1000),
+        now
+      );
+    }
+    await db.run(
+      `UPDATE meeting_records SET transcript_status = ?, updated_at = ? WHERE id = ?`,
+      segs.length > 0 ? 'ready' : 'none',
+      now,
+      id
+    );
+    res.json({ ok: true, count: segs.length });
+  } catch {
+    await db.run("UPDATE meeting_records SET transcript_status = 'failed', updated_at = ? WHERE id = ?", new Date().toISOString(), id);
+    res.status(500).json({ error: 'Failed to retry transcription' });
+  }
 });
 
 // Edit AI-generated summary, decisions, action items, or retention policy
@@ -738,6 +1060,15 @@ router.delete('/history/:id', async (req: AuthenticatedRequest, res) => {
   if (!canAccessRecord(rec, req.userId!)) {
     res.status(403).json({ error: 'Unauthorized' });
     return;
+  }
+  const fileName = String(rec.recording_url || '');
+  if (fileName) {
+    const fullPath = path.resolve(recordingsDir, path.basename(fileName));
+    if (fullPath.startsWith(path.resolve(recordingsDir)) && fs.existsSync(fullPath)) {
+      try {
+        fs.unlinkSync(fullPath);
+      } catch {}
+    }
   }
   await db.run('DELETE FROM meeting_transcripts WHERE meeting_record_id = ?', id);
   await db.run('DELETE FROM meeting_tasks WHERE meeting_record_id = ?', id);

@@ -845,8 +845,25 @@ export const WebRTCCallModal: React.FC<Props> = ({
       const u = id === currentUser.id ? currentUser : allUsers.find((x) => x.id === id);
       return { id, name: u?.name || 'Participant' };
     });
-    await api
-      .finalizeMeetingAi({
+    const endedAtIso = new Date().toISOString();
+    const hasRec = Boolean(recBlob && recBlob.size > 0);
+
+    window.dispatchEvent(
+      new CustomEvent('connectors:meeting-processing', {
+        detail: {
+          title: session.title,
+          startedAt: callStartedAtRef.current,
+          endedAt: endedAtIso,
+          durationSeconds: elapsed,
+          participants: partObjs,
+          uploadProgress: hasRec ? 0 : undefined,
+          hasRecording: hasRec,
+        },
+      })
+    );
+
+    try {
+      const finalized = await api.finalizeMeetingAi({
         roomId: session.callId,
         meetingCode: session.meetingCode,
         title: session.title,
@@ -854,15 +871,41 @@ export const WebRTCCallModal: React.FC<Props> = ({
         isGroup: session.isGroup,
         participants: partObjs,
         startedAt: callStartedAtRef.current,
-        endedAt: new Date().toISOString(),
+        endedAt: endedAtIso,
         durationSeconds: elapsed,
         segments: segmentsRef.current,
         consentList: consentListRef.current,
-      })
-      .then(() => {
-        window.dispatchEvent(new CustomEvent('connectors:meeting-finalized'));
-      })
-      .catch(() => {});
+        hasRecording: hasRec,
+      });
+
+      if (hasRec && recBlob && finalized?.id) {
+        const ext = recBlob.type.includes('mp4') ? 'mp4' : 'webm';
+        const baseName = (session.title || 'meeting').replace(/[^a-z0-9-_]+/gi, '_');
+        await api
+          .uploadMeetingRecording(finalized.id, recBlob, `${baseName}_recording.${ext}`, (pct) => {
+            window.dispatchEvent(new CustomEvent('connectors:meeting-upload-progress', { detail: { pct } }));
+          })
+          .catch(() => {});
+      }
+
+      if (finalized?.id) {
+        window.dispatchEvent(new CustomEvent('connectors:meeting-ready', { detail: { recordId: finalized.id } }));
+      }
+      window.dispatchEvent(new CustomEvent('connectors:meeting-finalized'));
+    } catch {
+      window.dispatchEvent(
+        new CustomEvent('connectors:meeting-processing', {
+          detail: {
+            title: session.title,
+            startedAt: callStartedAtRef.current,
+            endedAt: endedAtIso,
+            durationSeconds: elapsed,
+            participants: partObjs,
+            error: 'Could not finalize meeting summary. Please check Meeting History.',
+          },
+        })
+      );
+    }
   };
 
   const handleEndCall = async () => {
@@ -958,6 +1001,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
         };
         mr.start(1000);
         transcriptRecorderRef.current = mr;
+        callStartedAtRef.current = new Date().toISOString();
         setHasTranscriptRecording(true);
       } catch {
         // ignore if MediaRecorder is unsupported for current stream

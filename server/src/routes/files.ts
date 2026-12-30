@@ -9,14 +9,17 @@ import { requireAuth, type AuthenticatedRequest } from '../utils/auth.js';
 const router = Router();
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadRoot),
+  destination: (_req, _file, cb) => {
+    fs.mkdirSync(uploadRoot, { recursive: true });
+    cb(null, uploadRoot);
+  },
   filename: (_req, file, cb) => {
     const safeName = `${Date.now()}-${uuid().slice(0, 6)}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
     cb(null, safeName);
   },
 });
 
-const upload = multer({ storage, limits: { fileSize: 50 * 1024 * 1024 } });
+const upload = multer({ storage, limits: { fileSize: 100 * 1024 * 1024 } });
 
 router.use(requireAuth);
 
@@ -46,7 +49,22 @@ router.get('/', async (req: AuthenticatedRequest, res) => {
   });
 });
 
-router.post('/upload', upload.single('file'), async (req: AuthenticatedRequest, res) => {
+router.post(
+  '/upload',
+  (req, res, next) => {
+    upload.single('file')(req, res, (err: any) => {
+      if (err) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({ error: 'File is too large (max 100 MB)' });
+          return;
+        }
+        res.status(400).json({ error: err.message || 'Upload failed' });
+        return;
+      }
+      next();
+    });
+  },
+  async (req: AuthenticatedRequest, res) => {
   if (!req.file) {
     res.status(400).json({ error: 'No file uploaded' });
     return;

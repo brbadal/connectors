@@ -592,31 +592,24 @@ export async function exportVideoWithTranscriptWebm(
       ctx.drawImage(video, (leftW - dw) / 2, (canvas.height - dh) / 2, dw, dh);
     }
 
-    // Bottom title overlay on left
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.fillRect(0, canvas.height - 44, leftW, 44);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.font = '600 15px sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(meta.title, 18, canvas.height - 22, leftW - 36);
-
-    // Right 35% (448px): Synchronized Transcript panel
+    // Right 35% (448px): Synchronized Transcript panel matching Connectors UI
     const rightX = leftW;
     const rightW = canvas.width - leftW;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(rightX, 0, rightW, canvas.height);
-    ctx.fillStyle = '#E2E8F0';
+    ctx.fillStyle = '#CBD5E1';
     ctx.fillRect(rightX, 0, 1, canvas.height);
 
     // Transcript header
     ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(rightX + 1, 0, rightW - 1, 52);
+    ctx.fillRect(rightX + 1, 0, rightW - 1, 54);
     ctx.fillStyle = '#0F172A';
     ctx.font = '700 16px sans-serif';
-    ctx.fillText(`Transcript (${segs.length})`, rightX + 18, 26);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`Transcript (${segs.length})`, rightX + 18, 27);
     ctx.fillStyle = '#E2E8F0';
-    ctx.fillRect(rightX + 1, 52, rightW - 1, 1);
+    ctx.fillRect(rightX + 1, 54, rightW - 1, 1);
 
     // Find active segment
     let activeIdx = 0;
@@ -631,32 +624,63 @@ export async function exportVideoWithTranscriptWebm(
 
     // Render window of segments starting near activeIdx so active entry stays visible
     const startIdx = Math.max(0, activeIdx - 2);
-    let curY = 66;
+    let curY = 68;
     for (let i = startIdx; i < segs.length && curY < canvas.height - 20; i++) {
       const s = segs[i];
       const isAct = i === activeIdx;
       ctx.font = '400 14px sans-serif';
-      const lines = wrapLines(s.text, rightW - 56);
-      const cardH = 34 + lines.length * 19 + 10;
+      const lines = wrapLines(s.text, rightW - 60);
+      const cardH = 42 + lines.length * 20 + 12;
 
       ctx.save();
-      ctx.fillStyle = isAct ? '#EFF6FF' : '#F8FAFC';
+      ctx.fillStyle = isAct ? '#DBEAFE' : '#F1F5F9';
+      ctx.strokeStyle = isAct ? '#60A5FA' : '#E2E8F0';
+      ctx.lineWidth = isAct ? 1.5 : 1;
       ctx.beginPath();
-      ctx.roundRect(rightX + 14, curY, rightW - 28, cardH, 8);
+      ctx.roundRect(rightX + 14, curY, rightW - 28, cardH, 10);
       ctx.fill();
-      ctx.fillStyle = isAct ? '#2B6CB0' : '#CBD5E1';
-      ctx.fillRect(rightX + 14, curY + 4, 3, cardH - 8);
-      ctx.restore();
+      ctx.stroke();
 
+      // Left accent bar
+      ctx.fillStyle = isAct ? '#2B6CB0' : '#94A3B8';
+      ctx.fillRect(rightX + 14, curY + 6, 4, cardH - 12);
+
+      // Speaker avatar circle + initials
+      const ax = rightX + 34;
+      const ay = curY + 21;
       ctx.fillStyle = '#2B6CB0';
-      ctx.font = '700 12.5px sans-serif';
-      ctx.fillText(`${s.speakerName}  •  ${s.timeLabel}`, rightX + 26, curY + 18, rightW - 52);
+      ctx.beginPath();
+      ctx.arc(ax, ay, 11, 0, Math.PI * 2);
+      ctx.fill();
+      const initials = s.speakerName
+        .split(' ')
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0].toUpperCase())
+        .join('') || 'U';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(initials, ax, ay);
 
+      // Speaker name & timestamp
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#1E40AF';
+      ctx.font = '700 12.5px sans-serif';
+      ctx.fillText(s.speakerName, rightX + 52, ay);
+      const nameW = ctx.measureText(s.speakerName).width;
+      ctx.fillStyle = '#64748B';
+      ctx.font = '500 11.5px sans-serif';
+      ctx.fillText(s.timeLabel, rightX + 60 + nameW, ay);
+
+      // Spoken text
       ctx.fillStyle = '#0F172A';
       ctx.font = '400 14px sans-serif';
       lines.forEach((ln, li) => {
-        ctx.fillText(ln, rightX + 26, curY + 38 + li * 19);
+        ctx.fillText(ln, rightX + 26, curY + 46 + li * 20);
       });
+      ctx.restore();
 
       curY += cardH + 10;
     }

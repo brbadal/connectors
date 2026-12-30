@@ -35,6 +35,9 @@ import {
   LogOut,
   ChevronLeft,
   ChevronRight,
+  ArrowLeft,
+  ZoomIn,
+  ZoomOut,
   MessageSquare,
   Mail,
   Users,
@@ -230,6 +233,7 @@ export const ChatView: React.FC<Props> = ({
   const [groupNameDraft, setGroupNameDraft] = useState('');
   const [sendingFiles, setSendingFiles] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxZoom, setLightboxZoom] = useState(1);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -789,11 +793,16 @@ export const ChatView: React.FC<Props> = ({
   const sharedPhotosInChat = messages.flatMap((m) =>
     m.attachments
       .filter((a) => a.mimeType?.startsWith('image/') || m.type === 'gif')
-      .map((a) => ({ ...a, senderName: m.sender.name, createdAt: m.created_at }))
+      .map((a) => ({ ...a, messageId: m.id, senderName: m.sender.name, createdAt: m.created_at }))
   );
 
   const lightboxPhotos = sharedPhotosInChat.map((p) => resolveApiUrl(p.url));
   const lightboxIdx = lightboxUrl ? lightboxPhotos.indexOf(lightboxUrl) : -1;
+  const currentLightboxPhoto = lightboxIdx >= 0 ? sharedPhotosInChat[lightboxIdx] : null;
+
+  useEffect(() => {
+    setLightboxZoom(1);
+  }, [lightboxUrl]);
 
   useEffect(() => {
     if (!lightboxUrl) return;
@@ -3998,62 +4007,273 @@ export const ChatView: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Image Lightbox */}
+      {/* Teams-Style Full-Screen Media Gallery Lightbox */}
       {lightboxUrl && (
-        <div className="modal-backdrop" onClick={() => setLightboxUrl(null)}>
+        <div
+          onClick={() => setLightboxUrl(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 120,
+            background: 'rgba(15, 17, 23, 0.94)',
+            display: 'flex',
+            flexDirection: 'column',
+            color: '#FFFFFF',
+          }}
+        >
+          {/* Top Bar */}
           <div
-            style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
             onClick={(e) => e.stopPropagation()}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '12px 20px',
+              borderBottom: '1px solid rgba(255,255,255,0.08)',
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
+              <button
+                type="button"
+                onClick={() => setLightboxUrl(null)}
+                style={{
+                  color: '#E2E8F0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  background: 'rgba(255,255,255,0.08)',
+                }}
+                title="Close (Esc)"
+              >
+                <ArrowLeft size={18} />
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 14.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {currentLightboxPhoto?.senderName || 'Image Preview'}
+                </div>
+                <div style={{ fontSize: 12, color: '#94A3B8', display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span>{currentLightboxPhoto?.name || 'image'}</span>
+                  {currentLightboxPhoto?.createdAt && (
+                    <>
+                      <span>•</span>
+                      <span>
+                        {new Date(currentLightboxPhoto.createdAt).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </>
+                  )}
+                  {currentLightboxPhoto?.messageId && (
+                    <>
+                      <span>•</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mid = currentLightboxPhoto.messageId;
+                          setLightboxUrl(null);
+                          setHeaderTab('chat');
+                          requestAnimationFrame(() => {
+                            msgRefs.current[mid]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                          });
+                        }}
+                        style={{ color: '#93C5FD', fontSize: 12, fontWeight: 600 }}
+                      >
+                        Show message
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                onClick={() => setLightboxZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                style={{
+                  color: '#E2E8F0',
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'rgba(255,255,255,0.08)',
+                }}
+                title="Zoom out"
+              >
+                <ZoomOut size={17} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                style={{
+                  color: '#E2E8F0',
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'rgba(255,255,255,0.08)',
+                }}
+                title="Zoom in"
+              >
+                <ZoomIn size={17} />
+              </button>
+              <a
+                href={currentLightboxPhoto?.downloadUrl ? resolveApiUrl(currentLightboxPhoto.downloadUrl) : lightboxUrl}
+                download={currentLightboxPhoto?.name || 'image'}
+                target="_blank"
+                rel="noreferrer"
+                style={{
+                  color: '#E2E8F0',
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: 'rgba(255,255,255,0.08)',
+                }}
+                title="Download"
+              >
+                <Download size={17} />
+              </a>
+            </div>
+          </div>
+
+          {/* Center Image Stage + Edge Prev/Next Arrows */}
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              position: 'relative',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px 64px',
+              overflow: 'auto',
+            }}
           >
             {lightboxPhotos.length > 1 && lightboxIdx >= 0 && (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setLightboxUrl(lightboxPhotos[(lightboxIdx - 1 + lightboxPhotos.length) % lightboxPhotos.length])}
-                style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', zIndex: 5 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxUrl(lightboxPhotos[(lightboxIdx - 1 + lightboxPhotos.length) % lightboxPhotos.length]);
+                }}
+                style={{
+                  position: 'fixed',
+                  left: 16,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  zIndex: 125,
+                  width: 42,
+                  height: 42,
+                  borderRadius: '50%',
+                  background: 'rgba(255,255,255,0.1)',
+                  color: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
                 title="Previous (Left Arrow)"
               >
-                <ChevronLeft size={18} />
+                <ChevronLeft size={24} />
               </button>
             )}
-            <img src={lightboxUrl} alt="Full preview" style={{ maxWidth: '90vw', maxHeight: '85vh', borderRadius: 12, display: 'block' }} />
+
+            <img
+              src={lightboxUrl}
+              alt={currentLightboxPhoto?.name || 'Full preview'}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: lightboxZoom === 1 ? '100%' : 'none',
+                maxHeight: lightboxZoom === 1 ? '100%' : 'none',
+                transform: `scale(${lightboxZoom})`,
+                transformOrigin: 'center center',
+                transition: 'transform 0.15s ease',
+                borderRadius: 6,
+                objectFit: 'contain',
+              }}
+            />
+
             {lightboxPhotos.length > 1 && lightboxIdx >= 0 && (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setLightboxUrl(lightboxPhotos[(lightboxIdx + 1) % lightboxPhotos.length])}
-                style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', zIndex: 5 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLightboxUrl(lightboxPhotos[(lightboxIdx + 1) % lightboxPhotos.length]);
+                }}
+                style={{
+                  position: 'fixed',
+                  right: 16,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  zIndex: 125,
+                  width: 42,
+                  height: 42,
+                  borderRadius: '50%',
+                  background: 'rgba(255,255,255,0.1)',
+                  color: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
                 title="Next (Right Arrow)"
               >
-                <ChevronRight size={18} />
+                <ChevronRight size={24} />
               </button>
             )}
-            {lightboxPhotos.length > 1 && lightboxIdx >= 0 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  bottom: 12,
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  background: 'rgba(15, 23, 42, 0.78)',
-                  color: '#fff',
-                  fontSize: 12,
-                  fontWeight: 600,
-                  padding: '4px 10px',
-                  borderRadius: 999,
-                }}
-              >
-                {lightboxIdx + 1} / {lightboxPhotos.length}
-              </div>
-            )}
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={() => setLightboxUrl(null)}
-              style={{ position: 'absolute', top: 12, right: 12, zIndex: 5 }}
-            >
-              <X size={16} /> Close
-            </button>
           </div>
+
+          {/* Bottom Thumbnail Strip */}
+          {lightboxPhotos.length > 1 && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                padding: '12px 20px 16px',
+                overflowX: 'auto',
+                flexShrink: 0,
+              }}
+            >
+              {sharedPhotosInChat.map((p, idx) => {
+                const url = resolveApiUrl(p.url);
+                const active = idx === lightboxIdx;
+                return (
+                  <button
+                    key={p.id || idx}
+                    type="button"
+                    onClick={() => setLightboxUrl(url)}
+                    style={{
+                      width: 58,
+                      height: 46,
+                      borderRadius: 6,
+                      overflow: 'hidden',
+                      flexShrink: 0,
+                      border: active ? '2px solid #FFFFFF' : '2px solid transparent',
+                      opacity: active ? 1 : 0.55,
+                      transition: 'opacity 0.15s ease, border-color 0.15s ease',
+                    }}
+                  >
+                    <img src={url} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

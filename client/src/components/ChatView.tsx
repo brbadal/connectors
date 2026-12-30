@@ -2108,7 +2108,22 @@ export const ChatView: React.FC<Props> = ({
                 <Pin size={13} color="var(--brand-primary)" />
                 <span style={{ fontWeight: 700 }}>{pinnedMessages[pinnedMessages.length - 1].sender.name}</span>
                 <span style={{ color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                  {pinnedMessages[pinnedMessages.length - 1].content}
+                  {pinnedMessages[pinnedMessages.length - 1].content.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
+                    /^https?:\/\//.test(part) ? (
+                      <a
+                        key={i}
+                        href={part}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        style={{ color: 'var(--brand-primary)', textDecoration: 'underline', fontWeight: 600 }}
+                      >
+                        {part}
+                      </a>
+                    ) : (
+                      <React.Fragment key={i}>{part}</React.Fragment>
+                    )
+                  )}
                 </span>
                 <button
                   type="button"

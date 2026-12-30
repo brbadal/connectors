@@ -98,6 +98,10 @@ interface StagedImage {
   id: string;
   file: File;
   previewUrl: string;
+  progress: number;
+  status: 'uploading' | 'ready' | 'error';
+  uploaded?: Attachment;
+  error?: string;
 }
 
 const HOVER_EMOJIS = ['👍', '❤️', '😂', '😮', '🎉', '🔥'];
@@ -467,8 +471,43 @@ export const ChatView: React.FC<Props> = ({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         file,
         previewUrl: URL.createObjectURL(file),
+        progress: 0,
+        status: 'uploading',
       }));
       setStagedImages((prev) => [...prev, ...next]);
+      const convTarget = activeConvId || undefined;
+      for (const item of next) {
+        api
+          .uploadFile(item.file, item.file.name || `pasted-image-${Date.now()}.png`, {
+            conversationId: convTarget,
+            onProgress: (pct) => {
+              setStagedImages((prev) => prev.map((x) => (x.id === item.id ? { ...x, progress: pct } : x)));
+            },
+          })
+          .then((res) => {
+            const f = res.file;
+            const uploaded: Attachment = {
+              id: f.id,
+              name: f.original_name,
+              mimeType: f.mime_type,
+              size: f.size,
+              url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
+              downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
+            };
+            setStagedImages((prev) =>
+              prev.map((x) => (x.id === item.id ? { ...x, progress: 100, status: 'ready', uploaded } : x))
+            );
+          })
+          .catch((err) => {
+            setStagedImages((prev) =>
+              prev.map((x) =>
+                x.id === item.id
+                  ? { ...x, status: 'error', error: err instanceof Error ? err.message : 'Upload failed' }
+                  : x
+              )
+            );
+          });
+      }
     }
     if (others.length > 0) {
       const nextFiles = others.map((file) => ({
@@ -617,22 +656,31 @@ export const ChatView: React.FC<Props> = ({
     }
 
     if (stagedImages.length > 0) {
+      if (stagedImages.some((img) => img.status === 'uploading')) return;
+      if (stagedImages.some((img) => img.status === 'error')) {
+        alert('One or more images failed to upload. Remove the failed image and try again.');
+        return;
+      }
       setSendingFiles(true);
       try {
         const uploadedAttachments: Attachment[] = [];
         for (const item of stagedImages) {
-          const res = await api.uploadFile(item.file, item.file.name || `pasted-image-${Date.now()}.png`, {
-            conversationId: activeConvId,
-          });
-          const f = res.file;
-          uploadedAttachments.push({
-            id: f.id,
-            name: f.original_name,
-            mimeType: f.mime_type,
-            size: f.size,
-            url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
-            downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
-          });
+          if (item.uploaded) {
+            uploadedAttachments.push(item.uploaded);
+          } else {
+            const res = await api.uploadFile(item.file, item.file.name || `pasted-image-${Date.now()}.png`, {
+              conversationId: activeConvId,
+            });
+            const f = res.file;
+            uploadedAttachments.push({
+              id: f.id,
+              name: f.original_name,
+              mimeType: f.mime_type,
+              size: f.size,
+              url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
+              downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
+            });
+          }
           URL.revokeObjectURL(item.previewUrl);
         }
 
@@ -3020,8 +3068,92 @@ export const ChatView: React.FC<Props> = ({
                   {stagedImages.length > 0 && (
                     <div className="composer-attachments-preview">
                       {stagedImages.map((img) => (
-                        <div key={img.id} className="staged-thumb">
-                          <img src={img.previewUrl} alt="Staged upload" />
+                        <div
+                          key={img.id}
+                          className="staged-thumb"
+                          style={{ position: 'relative', overflow: 'hidden' }}
+                          title={
+                            img.status === 'uploading'
+                              ? `Uploading ${img.progress}%`
+                              : img.status === 'error'
+                              ? img.error || 'Upload failed'
+                              : 'Ready to send'
+                          }
+                        >
+                          <img
+                            src={img.previewUrl}
+                            alt="Staged upload"
+                            style={{ opacity: img.status === 'uploading' ? 0.6 : 1 }}
+                          />
+                          {img.status === 'uploading' && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                background: 'rgba(15, 23, 42, 0.45)',
+                                color: '#FFFFFF',
+                                fontSize: 11,
+                                fontWeight: 700,
+                              }}
+                            >
+                              {img.progress}%
+                            </div>
+                          )}
+                          {img.status === 'ready' && (
+                            <span
+                              style={{
+                                position: 'absolute',
+                                left: 4,
+                                bottom: 6,
+                                width: 16,
+                                height: 16,
+                                borderRadius: '50%',
+                                background: 'var(--success)',
+                                color: '#FFFFFF',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Check size={10} strokeWidth={3} />
+                            </span>
+                          )}
+                          {img.status === 'error' && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                background: 'rgba(239, 68, 68, 0.72)',
+                                color: '#FFFFFF',
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                              }}
+                            >
+                              Error
+                            </div>
+                          )}
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              bottom: 0,
+                              height: 3,
+                              width: `${img.status === 'ready' ? 100 : img.progress}%`,
+                              background:
+                                img.status === 'error'
+                                  ? 'var(--danger)'
+                                  : img.status === 'ready'
+                                  ? 'var(--success)'
+                                  : 'var(--brand-primary)',
+                              transition: 'width 0.15s ease',
+                            }}
+                          />
                           <button type="button" className="remove-thumb" onClick={() => removeStagedImage(img.id)}>
                             <X size={12} />
                           </button>
@@ -3817,9 +3949,15 @@ export const ChatView: React.FC<Props> = ({
                       disabled={
                         sendingFiles ||
                         stagedFiles.some((f) => f.status === 'uploading') ||
+                        stagedImages.some((img) => img.status === 'uploading') ||
                         (!text.trim() && stagedImages.length === 0 && stagedFiles.length === 0)
                       }
-                      title={stagedFiles.some((f) => f.status === 'uploading') ? 'Uploading file...' : 'Send'}
+                      title={
+                        stagedFiles.some((f) => f.status === 'uploading') ||
+                        stagedImages.some((img) => img.status === 'uploading')
+                          ? 'Uploading...'
+                          : 'Send'
+                      }
                     >
                       <Send size={16} />
                     </button>

@@ -227,15 +227,19 @@ export const api = {
   aiSummarize: (
     conversationId?: string,
     channelId?: string,
-    messages?: Array<{ sender: string; content: string }>,
-    extra?: { pinnedTexts?: string[]; docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }> }
+    messages?: Array<{ id?: string; sender: string; content: string; createdAt?: string }>,
+    extra?: {
+      pinnedTexts?: string[];
+      pinnedItems?: Array<{ id?: string; sender: string; text: string; createdAt?: string }>;
+      docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
+    }
   ) =>
     request<{
       summary: string;
       actionItems: string[];
-      links?: Array<{ url: string; sender: string; context: string }>;
-      ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string; urls?: string[] }>;
-      notes?: Array<{ sender: string; text: string }>;
+      links?: Array<{ url: string; sender: string; context: string; messageId?: string; createdAt?: string }>;
+      ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string; urls?: string[]; messageId?: string; createdAt?: string }>;
+      notes?: Array<{ sender: string; text: string; messageId?: string; createdAt?: string }>;
       docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
       participants: string[];
       messageCount: number;
@@ -246,6 +250,7 @@ export const api = {
         channelId,
         messages,
         pinnedTexts: extra?.pinnedTexts,
+        pinnedItems: extra?.pinnedItems,
         docs: extra?.docs,
       }),
     }),

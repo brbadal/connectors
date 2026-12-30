@@ -243,31 +243,32 @@ router.post('/suggest', async (req: AuthenticatedRequest, res) => {
 });
 
 router.post('/summarize', async (req: AuthenticatedRequest, res) => {
-  const { conversationId, channelId, messages: clientMessages, pinnedTexts, docs: clientDocs } = req.body as {
+  const { conversationId, channelId, messages: clientMessages, pinnedTexts, pinnedItems, docs: clientDocs } = req.body as {
     conversationId?: string;
     channelId?: string;
-    messages?: Array<{ sender: string; content: string }>;
+    messages?: Array<{ id?: string; sender: string; content: string; createdAt?: string }>;
     pinnedTexts?: string[];
+    pinnedItems?: Array<{ id?: string; sender: string; text: string; createdAt?: string }>;
     docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
   };
 
-  let ordered: Array<{ content: string; sender_name: string }> = [];
+  let ordered: Array<{ id?: string; content: string; sender_name: string; created_at?: string }> = [];
 
   if (Array.isArray(clientMessages) && clientMessages.length > 0) {
     ordered = clientMessages
       .filter((m) => m.content && !m.content.startsWith('E2EE1:') && !m.content.includes('"alg":"ECDH-AES-GCM"'))
-      .slice(-150)
-      .map((m) => ({ sender_name: m.sender || 'Member', content: m.content }));
+      .slice(-200)
+      .map((m) => ({ id: m.id, sender_name: m.sender || 'Member', content: m.content, created_at: m.createdAt }));
   } else {
     const rows = conversationId
-      ? await db.all<{ content: string; sender_name: string }>(
-          `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-           WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 150`,
+      ? await db.all<{ id: string; content: string; sender_name: string; created_at: string }>(
+          `SELECT m.id, m.content, m.created_at, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
+           WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 200`,
           conversationId
         )
-      : await db.all<{ content: string; sender_name: string }>(
-          `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-           WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 150`,
+      : await db.all<{ id: string; content: string; sender_name: string; created_at: string }>(
+          `SELECT m.id, m.content, m.created_at, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
+           WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 200`,
           channelId || ''
         );
 
@@ -332,24 +333,30 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
     )
   );
 
-  // Extract URLs / Links
-  const links: Array<{ url: string; sender: string; context: string }> = [];
+  // Extract URLs / Links (from all messages + pinned items)
+  const links: Array<{ url: string; sender: string; context: string; messageId?: string; createdAt?: string }> = [];
   const seenUrls = new Set<string>();
-  const urlRegex = /https?:\/\/[^\s<>"')]+/gi;
+  const urlRegex = /https?:\/\/[^\s<>"')`]+/gi;
   for (const r of ordered) {
     const matches = r.content.match(urlRegex);
     if (matches) {
       for (const u of matches) {
         if (!seenUrls.has(u)) {
           seenUrls.add(u);
-          links.push({ url: u, sender: r.sender_name, context: r.content.slice(0, 100) });
+          links.push({
+            url: u,
+            sender: r.sender_name,
+            context: stripCodeFences(r.content).replace(urlRegex, '').replace(/\s+/g, ' ').trim().slice(0, 90),
+            messageId: r.id,
+            createdAt: r.created_at,
+          });
         }
       }
     }
   }
 
   // Extract DD Tickets, Bugs, & Feedback (including clickable URLs!)
-  const ticketsAndFeedback: Array<{ sender: string; text: string; tag: string; urls: string[] }> = [];
+  const ticketsAndFeedback: Array<{ sender: string; text: string; tag: string; urls: string[]; messageId?: string; createdAt?: string }> = [];
   const ticketRegex = /\b([A-Z]{2,6}-\d+|#\d{2,6}|ticket|dd\s*ticket|jira|bug|issue|feedback|blocker|error|fix)\b/i;
   for (const r of ordered) {
     const m = r.content.match(ticketRegex);
@@ -363,21 +370,34 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
         text: (cleanText || r.content).slice(0, 180),
         tag,
         urls,
+        messageId: r.id,
+        createdAt: r.created_at,
       });
     }
   }
 
   // Extract Notes & Pinned Highlights
-  const notes: Array<{ sender: string; text: string }> = [];
-  if (Array.isArray(pinnedTexts)) {
+  const notes: Array<{ sender: string; text: string; messageId?: string; createdAt?: string }> = [];
+  if (Array.isArray(pinnedItems)) {
+    for (const p of pinnedItems) {
+      if (p.text.trim()) {
+        notes.push({ sender: `Pinned • ${p.sender}`, text: p.text.trim().slice(0, 220), messageId: p.id, createdAt: p.createdAt });
+      }
+    }
+  } else if (Array.isArray(pinnedTexts)) {
     for (const p of pinnedTexts) {
-      if (p.trim()) notes.push({ sender: 'Pinned', text: p.trim().slice(0, 180) });
+      if (p.trim()) notes.push({ sender: 'Pinned', text: p.trim().slice(0, 220) });
     }
   }
   const noteRegex = /\b(note|important|decision|finalized|approved|fyi|update|deadline|milestone)\b/i;
   for (const r of ordered) {
-    if (noteRegex.test(r.content) && notes.length < 10) {
-      notes.push({ sender: r.sender_name, text: r.content.slice(0, 160) });
+    if (noteRegex.test(r.content) && notes.length < 12) {
+      notes.push({
+        sender: r.sender_name,
+        text: stripCodeFences(r.content).slice(0, 220),
+        messageId: r.id,
+        createdAt: r.created_at,
+      });
     }
   }
 
@@ -389,9 +409,9 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
   res.json({
     summary,
     actionItems,
-    links: links.slice(0, 15),
-    ticketsAndFeedback: ticketsAndFeedback.slice(-10).reverse(),
-    notes: notes.slice(0, 10),
+    links: links.slice(-25).reverse(),
+    ticketsAndFeedback: ticketsAndFeedback.slice(-15).reverse(),
+    notes: notes.slice(0, 12),
     docs: docs.slice(0, 20),
     participants,
     messageCount: ordered.length,

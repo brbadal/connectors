@@ -209,12 +209,13 @@ export const ChatView: React.FC<Props> = ({
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [drawer, setDrawer] = useState<'none' | 'pinned' | 'ai' | 'search'>('none');
   const [aiTab, setAiTab] = useState<'all' | 'tickets' | 'links' | 'docs' | 'notes'>('all');
+  const [aiScope, setAiScope] = useState<'all' | 'before_join'>('all');
   const [aiSummary, setAiSummary] = useState<{
     summary: string;
     actionItems: string[];
-    links?: Array<{ url: string; sender: string; context: string }>;
-    ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string; urls?: string[] }>;
-    notes?: Array<{ sender: string; text: string }>;
+    links?: Array<{ url: string; sender: string; context: string; messageId?: string; createdAt?: string }>;
+    ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string; urls?: string[]; messageId?: string; createdAt?: string }>;
+    notes?: Array<{ sender: string; text: string; messageId?: string; createdAt?: string }>;
     docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
     participants?: string[];
     messageCount?: number;
@@ -817,25 +818,83 @@ export const ChatView: React.FC<Props> = ({
     }
   };
 
-  const loadAiSummary = async () => {
+  const addedMeMsg =
+    activeConv?.type === 'group'
+      ? messages.find((m) => m.type === 'system' && m.content.includes(`added ${currentUser.name} to the group`))
+      : undefined;
+
+  const loadAiSummary = async (scopeOverride?: 'all' | 'before_join') => {
     if (!activeConvId) return;
+    const scope = scopeOverride ?? (addedMeMsg ? 'before_join' : 'all');
+    setAiScope(scope);
     setDrawer('ai');
     setAiSummary(null);
-    const readable = messages
+
+    const cutoff = scope === 'before_join' && addedMeMsg ? new Date(addedMeMsg.created_at).getTime() : null;
+    const scopedMessages = cutoff
+      ? messages.filter((m) => new Date(m.created_at).getTime() <= cutoff)
+      : messages;
+
+    const readable = scopedMessages
       .filter((m) => !m.is_deleted && m.type !== 'system' && m.content)
-      .map((m) => ({ sender: m.sender?.name || 'Member', content: m.content }));
-    const pinnedTexts = messages
+      .map((m) => ({
+        id: m.id,
+        sender: m.sender?.name || 'Member',
+        content: m.content,
+        createdAt: m.created_at,
+      }));
+    const pinnedItems = scopedMessages
       .filter((m) => !m.is_deleted && m.is_pinned && m.content)
-      .map((m) => `${m.sender?.name || 'Member'}: ${m.content}`);
-    const docsPayload = sharedFilesInChat.map((f) => ({
+      .map((m) => ({
+        id: m.id,
+        sender: m.sender?.name || 'Member',
+        text: m.content,
+        createdAt: m.created_at,
+      }));
+    const scopedDocs = (cutoff
+      ? sharedFilesInChat.filter((f) => new Date(f.createdAt).getTime() <= cutoff)
+      : sharedFilesInChat
+    ).map((f) => ({
       name: f.name,
       url: f.url,
       downloadUrl: f.downloadUrl,
       senderName: f.senderName,
       createdAt: f.createdAt,
     }));
-    const res = await api.aiSummarize(activeConvId, undefined, readable, { pinnedTexts, docs: docsPayload });
+    const res = await api.aiSummarize(activeConvId, undefined, readable, { pinnedItems, docs: scopedDocs });
     setAiSummary(res);
+  };
+
+  const renderSummaryTextWithLinks = (val: string) =>
+    val.split(/(https?:\/\/[^\s<>"')`]+)/gi).map((part, idx) =>
+      /^https?:\/\//i.test(part) ? (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          style={{ color: 'var(--brand-primary)', textDecoration: 'underline', fontWeight: 600 }}
+        >
+          {part}
+        </a>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+
+  const formatSummaryTime = (iso?: string) => {
+    if (!iso) return '';
+    return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+
+  const jumpToSummaryMessage = (messageId?: string) => {
+    if (!messageId) return;
+    setDrawer('none');
+    setHeaderTab('chat');
+    requestAnimationFrame(() => {
+      msgRefs.current[messageId]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
   };
 
   const loadAiSuggestions = async () => {
@@ -2049,7 +2108,7 @@ export const ChatView: React.FC<Props> = ({
                 >
                   <Pin size={17} />
                 </button>
-                <button className="btn btn-secondary btn-sm" onClick={loadAiSummary}>
+                <button className="btn btn-secondary btn-sm" onClick={() => loadAiSummary('all')}>
                   <Sparkles size={14} color="var(--brand-primary)" /> Summary
                 </button>
               </div>
@@ -2079,7 +2138,7 @@ export const ChatView: React.FC<Props> = ({
                     </span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    <button type="button" className="btn btn-primary btn-sm" onClick={loadAiSummary}>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => loadAiSummary('before_join')}>
                       View Catch-Up Summary
                     </button>
                     <button
@@ -4263,7 +4322,17 @@ export const ChatView: React.FC<Props> = ({
                 <h3>Group &amp; Chat Catch-Up Summary</h3>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={loadAiSummary}>
+                {addedMeMsg && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => loadAiSummary(aiScope === 'before_join' ? 'all' : 'before_join')}
+                    title="Switch between history before you joined and all messages"
+                  >
+                    {aiScope === 'before_join' ? 'Showing: Before I joined' : 'Showing: All messages'}
+                  </button>
+                )}
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadAiSummary(aiScope)}>
                   Refresh
                 </button>
                 <button className="btn-icon" onClick={() => setDrawer('none')}>
@@ -4302,7 +4371,7 @@ export const ChatView: React.FC<Props> = ({
                   {aiTab === 'all' && (
                     <>
                       <div className="card" style={{ padding: 14, whiteSpace: 'pre-line', lineHeight: 1.55, overflowWrap: 'anywhere' }}>
-                        {aiSummary.summary}
+                        {renderSummaryTextWithLinks(aiSummary.summary)}
                       </div>
 
                       <div>
@@ -4330,13 +4399,26 @@ export const ChatView: React.FC<Props> = ({
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           {aiSummary.ticketsAndFeedback.map((t, i) => (
-                            <div key={i} className="card" style={{ padding: 12 }}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                                <span style={{ fontWeight: 700, fontSize: 12.5 }}>{t.sender}</span>
+                            <div
+                              key={i}
+                              className="card"
+                              onClick={() => jumpToSummaryMessage(t.messageId)}
+                              style={{ padding: 12, cursor: t.messageId ? 'pointer' : 'default' }}
+                              title={t.messageId ? 'Click to jump to this message in chat' : undefined}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 8 }}>
+                                <span style={{ fontWeight: 700, fontSize: 12.5 }}>
+                                  {t.sender}
+                                  {t.createdAt && (
+                                    <span style={{ fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8, fontSize: 11.5 }}>
+                                      {formatSummaryTime(t.createdAt)}
+                                    </span>
+                                  )}
+                                </span>
                                 <span className="badge" style={{ fontSize: 11 }}>{t.tag}</span>
                               </div>
                               <div style={{ fontSize: 13, color: 'var(--text-secondary)', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
-                                {t.text}
+                                {renderSummaryTextWithLinks(t.text)}
                               </div>
                               {t.urls && t.urls.length > 0 && (
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
@@ -4346,6 +4428,7 @@ export const ChatView: React.FC<Props> = ({
                                       href={u}
                                       target="_blank"
                                       rel="noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
                                       style={{ fontSize: 12.5, color: 'var(--brand-primary)', textDecoration: 'underline', overflowWrap: 'anywhere' }}
                                     >
                                       {u}
@@ -4370,17 +4453,27 @@ export const ChatView: React.FC<Props> = ({
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           {aiSummary.links.map((l, i) => (
-                            <a
+                            <div
                               key={i}
-                              href={l.url}
-                              target="_blank"
-                              rel="noreferrer"
                               className="card"
-                              style={{ padding: 11, display: 'block', textDecoration: 'none', color: 'var(--brand-primary)', overflowWrap: 'anywhere' }}
+                              onClick={() => jumpToSummaryMessage(l.messageId)}
+                              style={{ padding: 11, cursor: l.messageId ? 'pointer' : 'default' }}
+                              title={l.messageId ? 'Click card to jump to message, or click URL to open' : undefined}
                             >
-                              <div style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.4 }}>{l.url}</div>
-                              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>Shared by {l.sender}</div>
-                            </a>
+                              <a
+                                href={l.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.4, color: 'var(--brand-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', display: 'block' }}
+                              >
+                                {l.url}
+                              </a>
+                              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                                Shared by {l.sender}
+                                {l.createdAt ? ` • ${formatSummaryTime(l.createdAt)}` : ''}
+                              </div>
+                            </div>
                           ))}
                         </div>
                       )}
@@ -4407,7 +4500,10 @@ export const ChatView: React.FC<Props> = ({
                             >
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
-                                {d.senderName && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>By {d.senderName}</div>}
+                                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                  {d.senderName ? `By ${d.senderName}` : ''}
+                                  {d.createdAt ? `${d.senderName ? ' • ' : ''}${formatSummaryTime(d.createdAt)}` : ''}
+                                </div>
                               </div>
                               <Download size={15} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
                             </a>
@@ -4427,9 +4523,24 @@ export const ChatView: React.FC<Props> = ({
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           {aiSummary.notes.map((n, i) => (
-                            <div key={i} className="card" style={{ padding: 11 }}>
-                              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 3 }}>{n.sender}</div>
-                              <div style={{ fontSize: 13, color: 'var(--text-secondary)', overflowWrap: 'anywhere', lineHeight: 1.45 }}>{n.text}</div>
+                            <div
+                              key={i}
+                              className="card"
+                              onClick={() => jumpToSummaryMessage(n.messageId)}
+                              style={{ padding: 11, cursor: n.messageId ? 'pointer' : 'default' }}
+                              title={n.messageId ? 'Click to jump to this message in chat' : undefined}
+                            >
+                              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 3 }}>
+                                {n.sender}
+                                {n.createdAt && (
+                                  <span style={{ fontWeight: 400, color: 'var(--text-muted)', marginLeft: 8, fontSize: 11.5 }}>
+                                    {formatSummaryTime(n.createdAt)}
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: 13, color: 'var(--text-secondary)', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
+                                {renderSummaryTextWithLinks(n.text)}
+                              </div>
                             </div>
                           ))}
                         </div>

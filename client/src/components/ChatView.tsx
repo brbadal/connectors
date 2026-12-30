@@ -213,7 +213,16 @@ export const ChatView: React.FC<Props> = ({
   const [ignoredWords, setIgnoredWords] = useState<string[]>([]);
   const [spellPopoverDismissed, setSpellPopoverDismissed] = useState(false);
   const [stagedImages, setStagedImages] = useState<StagedImage[]>([]);
-  const [stagedFiles, setStagedFiles] = useState<Array<{ id: string; file: File }>>([]);
+  const [stagedFiles, setStagedFiles] = useState<
+    Array<{
+      id: string;
+      file: File;
+      progress: number;
+      status: 'uploading' | 'ready' | 'error';
+      uploaded?: Attachment;
+      error?: string;
+    }>
+  >([]);
   const [isDragging, setIsDragging] = useState(false);
   const [renamingGroup, setRenamingGroup] = useState(false);
   const [groupNameDraft, setGroupNameDraft] = useState('');
@@ -438,8 +447,43 @@ export const ChatView: React.FC<Props> = ({
       const nextFiles = others.map((file) => ({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         file,
+        progress: 0,
+        status: 'uploading' as const,
       }));
       setStagedFiles((prev) => [...prev, ...nextFiles]);
+      const convTarget = activeConvId || undefined;
+      for (const item of nextFiles) {
+        api
+          .uploadFile(item.file, item.file.name, {
+            conversationId: convTarget,
+            onProgress: (pct) => {
+              setStagedFiles((prev) => prev.map((x) => (x.id === item.id ? { ...x, progress: pct } : x)));
+            },
+          })
+          .then((res) => {
+            const f = res.file;
+            const uploaded: Attachment = {
+              id: f.id,
+              name: f.original_name,
+              mimeType: f.mime_type,
+              size: f.size,
+              url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
+              downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
+            };
+            setStagedFiles((prev) =>
+              prev.map((x) => (x.id === item.id ? { ...x, progress: 100, status: 'ready', uploaded } : x))
+            );
+          })
+          .catch((err) => {
+            setStagedFiles((prev) =>
+              prev.map((x) =>
+                x.id === item.id
+                  ? { ...x, status: 'error', error: err instanceof Error ? err.message : 'Upload failed' }
+                  : x
+              )
+            );
+          });
+      }
     }
     requestAnimationFrame(() => composerRef.current?.focus());
   };
@@ -497,20 +541,29 @@ export const ChatView: React.FC<Props> = ({
     setLastReadCutoff(null);
 
     if (stagedFiles.length > 0) {
+      if (stagedFiles.some((f) => f.status === 'uploading')) return;
+      if (stagedFiles.some((f) => f.status === 'error')) {
+        alert('One or more files failed to upload. Remove the failed file and try again.');
+        return;
+      }
       setSendingFiles(true);
       try {
         const uploadedFiles: Attachment[] = [];
         for (const item of stagedFiles) {
-          const res = await api.uploadFile(item.file, item.file.name, { conversationId: activeConvId });
-          const f = res.file;
-          uploadedFiles.push({
-            id: f.id,
-            name: f.original_name,
-            mimeType: f.mime_type,
-            size: f.size,
-            url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
-            downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
-          });
+          if (item.uploaded) {
+            uploadedFiles.push(item.uploaded);
+          } else {
+            const res = await api.uploadFile(item.file, item.file.name, { conversationId: activeConvId });
+            const f = res.file;
+            uploadedFiles.push({
+              id: f.id,
+              name: f.original_name,
+              mimeType: f.mime_type,
+              size: f.size,
+              url: resolveApiUrl(`/api/files/${f.id}/preview?token=${getToken()}`),
+              downloadUrl: resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`),
+            });
+          }
         }
 
         const isSingleVideo = stagedFiles.length === 1 && stagedFiles[0].file.type.startsWith('video/');
@@ -2793,30 +2846,67 @@ export const ChatView: React.FC<Props> = ({
                         <div
                           key={item.id}
                           style={{
+                            position: 'relative',
+                            overflow: 'hidden',
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 8,
-                            padding: '7px 10px',
+                            padding: '8px 10px 10px',
                             borderRadius: 8,
                             background: 'var(--bg-subtle)',
-                            border: '1px solid var(--border-subtle)',
+                            border: `1px solid ${item.status === 'error' ? 'var(--danger)' : 'var(--border-subtle)'}`,
                             fontSize: 13,
                             fontWeight: 600,
-                            maxWidth: 230,
+                            minWidth: 190,
+                            maxWidth: 260,
                           }}
+                          title={
+                            item.status === 'uploading'
+                              ? `Uploading ${item.progress}%`
+                              : item.status === 'error'
+                              ? item.error || 'Upload failed'
+                              : 'Ready to send'
+                          }
                         >
-                          <FileText size={16} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }}>
-                            {item.file.name}
-                          </span>
+                          <FileText size={16} color={item.status === 'error' ? 'var(--danger)' : 'var(--brand-primary)'} style={{ flexShrink: 0 }} />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {item.file.name}
+                            </div>
+                            <div style={{ fontSize: 11, fontWeight: 500, color: item.status === 'error' ? 'var(--danger)' : item.status === 'ready' ? 'var(--success)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                              {item.status === 'uploading' && `Uploading ${item.progress}%`}
+                              {item.status === 'ready' && (
+                                <>
+                                  <Check size={11} /> Ready to send
+                                </>
+                              )}
+                              {item.status === 'error' && (item.error || 'Upload failed')}
+                            </div>
+                          </div>
                           <button
                             type="button"
                             onClick={() => removeStagedFile(item.id)}
-                            style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center' }}
+                            style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', flexShrink: 0 }}
                             title="Remove"
                           >
                             <X size={14} />
                           </button>
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              bottom: 0,
+                              height: 3,
+                              width: `${item.status === 'ready' ? 100 : item.progress}%`,
+                              background:
+                                item.status === 'error'
+                                  ? 'var(--danger)'
+                                  : item.status === 'ready'
+                                  ? 'var(--success)'
+                                  : 'var(--brand-primary)',
+                              transition: 'width 0.15s ease',
+                            }}
+                          />
                         </div>
                       ))}
                     </div>
@@ -3620,7 +3710,12 @@ export const ChatView: React.FC<Props> = ({
                     <button
                       type="submit"
                       className="btn btn-primary"
-                      disabled={sendingFiles || (!text.trim() && stagedImages.length === 0 && stagedFiles.length === 0)}
+                      disabled={
+                        sendingFiles ||
+                        stagedFiles.some((f) => f.status === 'uploading') ||
+                        (!text.trim() && stagedImages.length === 0 && stagedFiles.length === 0)
+                      }
+                      title={stagedFiles.some((f) => f.status === 'uploading') ? 'Uploading file...' : 'Send'}
                     >
                       <Send size={16} />
                     </button>

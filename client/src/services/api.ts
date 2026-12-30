@@ -160,13 +160,50 @@ export const api = {
 
   // Files
   getFiles: (q = '') => request<{ files: any[] }>(`/files?q=${encodeURIComponent(q)}`),
-  uploadFile: (file: File | Blob, filename?: string, meta?: { conversationId?: string; channelId?: string; permissions?: string }) => {
+  uploadFile: (
+    file: File | Blob,
+    filename?: string,
+    meta?: { conversationId?: string; channelId?: string; permissions?: string; onProgress?: (percent: number) => void }
+  ) => {
     const fd = new FormData();
     fd.append('file', file, filename || (file instanceof File ? file.name : 'recording.webm'));
     if (meta?.conversationId) fd.append('conversationId', meta.conversationId);
     if (meta?.channelId) fd.append('channelId', meta.channelId);
     if (meta?.permissions) fd.append('permissions', meta.permissions);
-    return request<{ file: any }>('/files/upload', { method: 'POST', body: fd });
+
+    if (!meta?.onProgress) {
+      return request<{ file: any }>('/files/upload', { method: 'POST', body: fd });
+    }
+
+    return new Promise<{ file: any }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_BASE}/api/files/upload`);
+      const token = getToken();
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          meta.onProgress!(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        try {
+          const data = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300) {
+            meta.onProgress!(100);
+            resolve(data);
+          } else {
+            reject(new Error(data.error || `HTTP ${xhr.status}`));
+          }
+        } catch {
+          reject(new Error(`HTTP ${xhr.status || 500}`));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error while uploading file'));
+      xhr.send(fd);
+    });
   },
   updateFilePermissions: (id: string, permissions: string) =>
     request(`/files/${id}/permissions`, { method: 'PATCH', body: JSON.stringify({ permissions }) }),

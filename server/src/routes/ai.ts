@@ -233,10 +233,12 @@ router.post('/suggest', async (req: AuthenticatedRequest, res) => {
 });
 
 router.post('/summarize', async (req: AuthenticatedRequest, res) => {
-  const { conversationId, channelId, messages: clientMessages } = req.body as {
+  const { conversationId, channelId, messages: clientMessages, pinnedTexts, docs: clientDocs } = req.body as {
     conversationId?: string;
     channelId?: string;
     messages?: Array<{ sender: string; content: string }>;
+    pinnedTexts?: string[];
+    docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
   };
 
   let ordered: Array<{ content: string; sender_name: string }> = [];
@@ -244,18 +246,18 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
   if (Array.isArray(clientMessages) && clientMessages.length > 0) {
     ordered = clientMessages
       .filter((m) => m.content && !m.content.startsWith('E2EE1:') && !m.content.includes('"alg":"ECDH-AES-GCM"'))
-      .slice(-40)
+      .slice(-150)
       .map((m) => ({ sender_name: m.sender || 'Member', content: m.content }));
   } else {
     const rows = conversationId
       ? await db.all<{ content: string; sender_name: string }>(
           `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-           WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`,
+           WHERE m.conversation_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 150`,
           conversationId
         )
       : await db.all<{ content: string; sender_name: string }>(
           `SELECT m.content, u.name as sender_name FROM messages m JOIN users u ON u.id = m.sender_id
-           WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 40`,
+           WHERE m.channel_id = ? AND m.is_deleted = 0 ORDER BY m.created_at DESC LIMIT 150`,
           channelId || ''
         );
 
@@ -264,10 +266,38 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
       .filter((r) => r.content && !r.content.startsWith('E2EE1:') && !r.content.includes('"alg":"ECDH-AES-GCM"'));
   }
 
-  if (ordered.length === 0) {
+  let docs = Array.isArray(clientDocs) ? clientDocs : [];
+  if (docs.length === 0 && (conversationId || channelId)) {
+    const fileRows = conversationId
+      ? await db.all<{ id: string; original_name: string; created_at: string; uploader_name: string }>(
+          `SELECT f.id, f.original_name, f.created_at, u.name as uploader_name
+           FROM files f JOIN users u ON u.id = f.uploaded_by
+           WHERE f.conversation_id = ? ORDER BY f.created_at DESC LIMIT 30`,
+          conversationId
+        )
+      : await db.all<{ id: string; original_name: string; created_at: string; uploader_name: string }>(
+          `SELECT f.id, f.original_name, f.created_at, u.name as uploader_name
+           FROM files f JOIN users u ON u.id = f.uploaded_by
+           WHERE f.channel_id = ? ORDER BY f.created_at DESC LIMIT 30`,
+          channelId || ''
+        );
+    docs = fileRows.map((f) => ({
+      name: f.original_name,
+      url: `/api/files/${f.id}/preview`,
+      downloadUrl: `/api/files/${f.id}/download`,
+      senderName: f.uploader_name,
+      createdAt: f.created_at,
+    }));
+  }
+
+  if (ordered.length === 0 && docs.length === 0) {
     res.json({
       summary: 'No readable messages to summarize yet.',
       actionItems: [],
+      links: [],
+      ticketsAndFeedback: [],
+      notes: [],
+      docs: [],
       participants: [],
       messageCount: 0,
     });
@@ -277,13 +307,62 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
   const participants = Array.from(new Set(ordered.map((r) => r.sender_name)));
   const texts = ordered.map((r) => r.content).filter(Boolean);
   const actionItems = extractActionItems(texts);
-  const keyPoints = ordered.slice(-4).map((r) => `• ${r.sender_name}: ${r.content.slice(0, 120)}${r.content.length > 120 ? '...' : ''}`);
+  const keyPoints = ordered.slice(-5).map((r) => `• ${r.sender_name}: ${r.content.slice(0, 120)}${r.content.length > 120 ? '...' : ''}`);
 
-  const summary = `Discussion between ${participants.join(', ')} (${ordered.length} messages analyzed).\n\nKey highlights:\n${keyPoints.join('\n')}`;
+  // Extract URLs / Links
+  const links: Array<{ url: string; sender: string; context: string }> = [];
+  const seenUrls = new Set<string>();
+  const urlRegex = /https?:\/\/[^\s<>"')]+/gi;
+  for (const r of ordered) {
+    const matches = r.content.match(urlRegex);
+    if (matches) {
+      for (const u of matches) {
+        if (!seenUrls.has(u)) {
+          seenUrls.add(u);
+          links.push({ url: u, sender: r.sender_name, context: r.content.slice(0, 100) });
+        }
+      }
+    }
+  }
+
+  // Extract DD Tickets, Bugs, & Feedback
+  const ticketsAndFeedback: Array<{ sender: string; text: string; tag: string }> = [];
+  const ticketRegex = /\b([A-Z]{2,6}-\d+|#\d{2,6}|ticket|dd\s*ticket|jira|bug|issue|feedback|blocker|error|fix)\b/i;
+  for (const r of ordered) {
+    const m = r.content.match(ticketRegex);
+    if (m) {
+      const rawTag = m[1].toUpperCase();
+      const tag = /^[A-Z]{2,6}-\d+$/.test(rawTag) || rawTag.startsWith('#') ? rawTag : /feedback/i.test(rawTag) ? 'Feedback' : 'Ticket / Issue';
+      ticketsAndFeedback.push({ sender: r.sender_name, text: r.content.slice(0, 160), tag });
+    }
+  }
+
+  // Extract Notes & Pinned Highlights
+  const notes: Array<{ sender: string; text: string }> = [];
+  if (Array.isArray(pinnedTexts)) {
+    for (const p of pinnedTexts) {
+      if (p.trim()) notes.push({ sender: 'Pinned', text: p.trim().slice(0, 180) });
+    }
+  }
+  const noteRegex = /\b(note|important|decision|finalized|approved|fyi|update|deadline|milestone)\b/i;
+  for (const r of ordered) {
+    if (noteRegex.test(r.content) && notes.length < 10) {
+      notes.push({ sender: r.sender_name, text: r.content.slice(0, 160) });
+    }
+  }
+
+  const summary =
+    ordered.length > 0
+      ? `Discussion between ${participants.join(', ')} (${ordered.length} messages analyzed).\n\nKey highlights:\n${keyPoints.join('\n')}`
+      : `${docs.length} shared file(s) in this conversation.`;
 
   res.json({
     summary,
     actionItems,
+    links: links.slice(0, 15),
+    ticketsAndFeedback: ticketsAndFeedback.slice(-10).reverse(),
+    notes: notes.slice(0, 10),
+    docs: docs.slice(0, 20),
     participants,
     messageCount: ordered.length,
   });

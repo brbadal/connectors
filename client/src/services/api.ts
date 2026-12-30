@@ -224,10 +224,30 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ conversationId, channelId, lastMessage, draft }),
     }),
-  aiSummarize: (conversationId?: string, channelId?: string, messages?: Array<{ sender: string; content: string }>) =>
-    request<{ summary: string; actionItems: string[]; participants: string[]; messageCount: number }>('/ai/summarize', {
+  aiSummarize: (
+    conversationId?: string,
+    channelId?: string,
+    messages?: Array<{ sender: string; content: string }>,
+    extra?: { pinnedTexts?: string[]; docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }> }
+  ) =>
+    request<{
+      summary: string;
+      actionItems: string[];
+      links?: Array<{ url: string; sender: string; context: string }>;
+      ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string }>;
+      notes?: Array<{ sender: string; text: string }>;
+      docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
+      participants: string[];
+      messageCount: number;
+    }>('/ai/summarize', {
       method: 'POST',
-      body: JSON.stringify({ conversationId, channelId, messages }),
+      body: JSON.stringify({
+        conversationId,
+        channelId,
+        messages,
+        pinnedTexts: extra?.pinnedTexts,
+        docs: extra?.docs,
+      }),
     }),
   aiMeetingNotes: (title: string, chatMessages: Array<{ sender: string; text: string }>, participants: string[]) =>
     request<{ notes: string; actionItems: string[] }>('/ai/meeting-notes', {

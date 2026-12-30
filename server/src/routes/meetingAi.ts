@@ -510,6 +510,12 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
   );
 
   try {
+    const startMs = startedAt ? new Date(startedAt).getTime() : Date.now();
+    const endMs = endedAt ? new Date(endedAt).getTime() : Date.now();
+    const computedDurationSec =
+      typeof durationSeconds === 'number' && durationSeconds > 0
+        ? Math.round(durationSeconds)
+        : Math.max(0, Math.round((endMs - startMs) / 1000));
     const recordingStatus = hasRecording ? 'processing' : 'none';
     const transcriptStatus = segList.length > 0 ? 'ready' : 'none';
 
@@ -536,7 +542,7 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
           transcript_status = ?, recording_status = ?, updated_at = ?
          WHERE id = ?`,
         endedAt || now,
-        durationSeconds || 0,
+        computedDurationSec,
         analyzed.overview,
         JSON.stringify(analyzed.discussionPoints),
         JSON.stringify(analyzed.decisions),
@@ -565,7 +571,7 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
         JSON.stringify(partList),
         startedAt || now,
         endedAt || now,
-        durationSeconds || 0,
+        computedDurationSec,
         analyzed.overview,
         JSON.stringify(analyzed.discussionPoints),
         JSON.stringify(analyzed.decisions),

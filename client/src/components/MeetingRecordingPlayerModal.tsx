@@ -748,7 +748,12 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
 
               {/* Custom Zoom-style Video Controls */}
               {hasRecording && !videoError && (() => {
-                const effectiveDuration = duration > 0 ? duration : Math.max(Number(record?.duration_seconds || 0), currentTime, 1);
+                const startMs = record?.started_at ? new Date(record.started_at).getTime() : 0;
+                const endMs = record?.ended_at ? new Date(record.ended_at).getTime() : 0;
+                const wallSec = startMs && endMs && endMs > startMs ? Math.round((endMs - startMs) / 1000) : 0;
+                const lastSegSec = transcript.length > 0 ? Math.ceil(getOffsetSec(transcript[transcript.length - 1].timestampMs)) + 3 : 0;
+                const fallbackDur = Math.max(Number(record?.duration_seconds || 0), wallSec, lastSegSec, currentTime, 1);
+                const effectiveDuration = duration > 0 ? duration : fallbackDur;
                 return (
                 <div style={{ padding: '10px 16px', background: 'rgba(15, 23, 42, 0.94)', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <input

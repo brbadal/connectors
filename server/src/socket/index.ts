@@ -649,7 +649,7 @@ export function setupSocket(io: Server): void {
           timestampMs: timestampMs || Date.now(),
         };
         io.to(`call:${callId}`).emit('ai:transcript-segment', payload);
-        if (meetingCode && meetingCode !== callId) {
+        if (meetingCode) {
           io.to(`meeting:${meetingCode}`).emit('ai:transcript-segment', payload);
         }
       }

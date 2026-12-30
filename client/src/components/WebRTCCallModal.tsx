@@ -564,14 +564,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
               if (!transcript) continue;
               if (res.isFinal) {
                 setInterimText('');
-                getSocket()?.emit('ai:transcript-segment', {
-                  id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                  callId: session.callId,
-                  meetingCode: session.meetingCode,
-                  text: transcript,
-                  language: transcriptionLanguage,
-                  timestampMs: Date.now(),
-                });
+                emitAndAppendSegment(transcript);
               } else {
                 liveInterim += (liveInterim ? ' ' : '') + transcript;
               }
@@ -650,6 +643,25 @@ export const WebRTCCallModal: React.FC<Props> = ({
       if (chunkTimer) window.clearInterval(chunkTimer);
     };
   }, [session.mode, session.callId, transcriptionEnabled, transcriptionPaused, hasConsented, micMuted, transcriptionLanguage]);
+
+  const emitAndAppendSegment = (rawText: string) => {
+    const clean = rawText.trim();
+    if (!clean) return;
+    const seg: TranscriptSegment = {
+      id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      speakerId: currentUser.id,
+      speakerName: currentUser.name,
+      text: clean,
+      language: transcriptionLanguage,
+      timestampMs: Date.now(),
+    };
+    setTranscriptSegments((prev) => (prev.some((x) => x.id === seg.id) ? prev : [...prev, seg]));
+    getSocket()?.emit('ai:transcript-segment', {
+      ...seg,
+      callId: session.callId,
+      meetingCode: session.meetingCode,
+    });
+  };
 
   const finalizeAiMeeting = async () => {
     if (finalizedRef.current || segmentsRef.current.length === 0) return;
@@ -1407,16 +1419,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
                   interimText={interimText}
                   autoDownloadOnEnd={autoDownloadOnEnd}
                   onToggleAutoDownload={() => setAutoDownloadOnEnd((v) => !v)}
-                  onAddManualSegment={(txt) => {
-                    getSocket()?.emit('ai:transcript-segment', {
-                      id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                      callId: session.callId,
-                      meetingCode: session.meetingCode,
-                      text: txt,
-                      language: transcriptionLanguage,
-                      timestampMs: Date.now(),
-                    });
-                  }}
+                  onAddManualSegment={(txt) => emitAndAppendSegment(txt)}
                   onStartTranscription={startLiveTranscription}
                   onTogglePause={toggleTranscriptionPause}
                   onStopTranscription={stopLiveTranscription}

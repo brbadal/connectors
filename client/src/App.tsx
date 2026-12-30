@@ -77,13 +77,32 @@ export const App: React.FC = () => {
         setPostMeetingRecordId(recId);
       }
     };
+    const onOpenRecord = (e: Event) => {
+      const recId = (e as CustomEvent<{ recordId: string }>).detail?.recordId;
+      if (recId) {
+        setPostMeetingProcessing(null);
+        setPostMeetingRecordId(recId);
+      }
+    };
     window.addEventListener('connectors:meeting-processing', onProcessing);
     window.addEventListener('connectors:meeting-upload-progress', onProgress);
     window.addEventListener('connectors:meeting-ready', onReady);
+    window.addEventListener('connectors:open-meeting-record', onOpenRecord);
+
+    const params = new URLSearchParams(window.location.search);
+    const sharedRecId = params.get('meetingRecord');
+    if (sharedRecId) {
+      setPostMeetingRecordId(sharedRecId);
+      params.delete('meetingRecord');
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+    }
+
     return () => {
       window.removeEventListener('connectors:meeting-processing', onProcessing);
       window.removeEventListener('connectors:meeting-upload-progress', onProgress);
       window.removeEventListener('connectors:meeting-ready', onReady);
+      window.removeEventListener('connectors:open-meeting-record', onOpenRecord);
     };
   }, []);
 

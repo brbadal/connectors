@@ -354,8 +354,14 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
     if (!record?.id) return;
     try {
       const res = await api.shareMeetingSummary(record.id);
-      setShareMsg(`Shared with ${res.sharedWith} participant(s) in Connectors`);
-      setTimeout(() => setShareMsg(null), 3500);
+      const shareUrl = `${window.location.origin}/?meetingRecord=${encodeURIComponent(record.id)}`;
+      try {
+        await navigator.clipboard?.writeText(shareUrl);
+        setShareMsg(`Shared with ${res.sharedWith} participant(s) & link copied!`);
+      } catch {
+        setShareMsg(`Shared with ${res.sharedWith} participant(s) in Connectors`);
+      }
+      setTimeout(() => setShareMsg(null), 4000);
     } catch {
       setShareMsg('Could not share summary');
     }

@@ -192,6 +192,15 @@ export const ActivityView: React.FC<Props> = ({ notifications, onRefresh, onNavi
                               : n.metadata || {};
                           const linkConvMatch = n.link?.match(/\/chat\/([^/?]+)|[?&]conv=([^&]+)/);
                           const convId = meta?.conversationId || linkConvMatch?.[1] || linkConvMatch?.[2];
+                          if (meta?.meetingRecordId) {
+                            onNavigate('meetings');
+                            window.dispatchEvent(
+                              new CustomEvent('connectors:open-meeting-record', {
+                                detail: { recordId: meta.meetingRecordId },
+                              })
+                            );
+                            return;
+                          }
                           if (convId && onSelectConv) {
                             onSelectConv(convId);
                             onNavigate('chat');

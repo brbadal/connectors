@@ -73,7 +73,8 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [recording, setRecording] = useState(false);
   const [recordingBy, setRecordingBy] = useState<string | null>(null);
   const [sidePanel, setSidePanel] = useState<'none' | 'chat' | 'participants' | 'ai'>('none');
-  const [aiRequestedTab, setAiRequestedTab] = useState<'transcript' | 'summary' | 'actions' | 'decisions' | 'ask'>('transcript');
+  const [aiPanelMode, setAiPanelMode] = useState<'transcript' | 'assistant'>('assistant');
+  const [aiRequestedTab, setAiRequestedTab] = useState<'transcript' | 'summary' | 'actions' | 'decisions' | 'ask'>('summary');
   const [chatMsgs, setChatMsgs] = useState<Array<{ id: string; sender: { name: string }; text: string; fileUrl?: string; fileName?: string }>>([]);
   const [chatInput, setChatInput] = useState('');
   const [reactions, setReactions] = useState<Array<{ id: number; name: string; emoji: string }>>([]);
@@ -892,24 +893,25 @@ export const WebRTCCallModal: React.FC<Props> = ({
   };
 
   const openAiAssistant = () => {
-    setSidePanel((p) => {
-      const next = p === 'ai' ? 'none' : 'ai';
-      if (next === 'ai') {
-        setAiRequestedTab(segmentsRef.current.length > 0 ? 'summary' : 'transcript');
-        if (segmentsRef.current.length > 0 && !aiAnalysis) {
-          void refreshAiAnalysis();
-        }
-      }
-      return next;
-    });
-  };
-
-  const openTranscriptToolbar = () => {
-    setAiRequestedTab('transcript');
-    if (sidePanel === 'ai' && aiRequestedTab === 'transcript') {
+    if (sidePanel === 'ai' && aiPanelMode === 'assistant') {
       setSidePanel('none');
       return;
     }
+    setAiPanelMode('assistant');
+    setAiRequestedTab('summary');
+    setSidePanel('ai');
+    if (segmentsRef.current.length > 0 || !aiAnalysis) {
+      void refreshAiAnalysis();
+    }
+  };
+
+  const openTranscriptToolbar = () => {
+    if (sidePanel === 'ai' && aiPanelMode === 'transcript') {
+      setSidePanel('none');
+      return;
+    }
+    setAiPanelMode('transcript');
+    setAiRequestedTab('transcript');
     setSidePanel('ai');
     if (!transcriptionEnabled) {
       startLiveTranscription();
@@ -1372,7 +1374,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
               <h4 style={{ fontSize: 14.5, marginBottom: 12, textTransform: 'capitalize', display: 'flex', alignItems: 'center', gap: 6 }}>
                 {sidePanel === 'ai' ? (
                   <>
-                    <Sparkles size={15} color="#93C5FD" /> AI Assistant
+                    <Sparkles size={15} color="#93C5FD" /> {aiPanelMode === 'transcript' ? 'Live Transcript' : 'AI Assistant'}
                   </>
                 ) : (
                   `Meeting ${sidePanel}`
@@ -1541,6 +1543,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
                   onConsent={handleConsent}
                   analysis={aiAnalysis}
                   analyzing={aiAnalyzing}
+                  panelMode={aiPanelMode}
                   requestedTab={aiRequestedTab}
                   onRefreshAnalysis={refreshAiAnalysis}
                   onUpdateActionItems={(items: MeetingActionItem[]) =>
@@ -1633,7 +1636,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
           <button
             className="btn"
             style={{
-              background: transcriptionEnabled && !transcriptionPaused ? '#10B981' : sidePanel === 'ai' && aiRequestedTab === 'transcript' ? '#2B6CB0' : 'rgba(255,255,255,0.12)',
+              background: transcriptionEnabled && !transcriptionPaused ? '#10B981' : sidePanel === 'ai' && aiPanelMode === 'transcript' ? '#2B6CB0' : 'rgba(255,255,255,0.12)',
               color: '#fff',
             }}
             onClick={openTranscriptToolbar}
@@ -1644,7 +1647,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
           <button
             className="btn"
-            style={{ background: sidePanel === 'ai' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff' }}
+            style={{ background: sidePanel === 'ai' && aiPanelMode === 'assistant' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff' }}
             onClick={openAiAssistant}
             title="AI Meeting Assistant (Summary, Action Items, Decisions & Ask AI)"
           >

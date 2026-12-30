@@ -81,6 +81,7 @@ interface Props {
   onConsent: (accepted: boolean) => void;
   analysis: MeetingAnalysisState | null;
   analyzing: boolean;
+  panelMode?: 'transcript' | 'assistant';
   requestedTab?: 'transcript' | 'summary' | 'actions' | 'decisions' | 'ask';
   onRefreshAnalysis: () => void;
   onUpdateActionItems: (items: MeetingActionItem[]) => void;
@@ -111,6 +112,7 @@ export const MeetingAiPanel: React.FC<Props> = ({
   onConsent,
   analysis,
   analyzing,
+  panelMode = 'assistant',
   requestedTab,
   onRefreshAnalysis,
   onUpdateActionItems,
@@ -222,18 +224,19 @@ export const MeetingAiPanel: React.FC<Props> = ({
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, gap: 10 }}>
-      {/* Transcription Status & Controls */}
-      <div
-        style={{
-          padding: '8px 10px',
-          borderRadius: 10,
-          background: 'rgba(255,255,255,0.05)',
-          border: '1px solid rgba(255,255,255,0.1)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-        }}
-      >
+      {/* Transcription Status & Controls (shown in Transcript mode, or compact status in AI Assistant) */}
+      {panelMode === 'transcript' && (
+        <div
+          style={{
+            padding: '8px 10px',
+            borderRadius: 10,
+            background: 'rgba(255,255,255,0.05)',
+            border: '1px solid rgba(255,255,255,0.1)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: statusColor }}>
             <span style={{ width: 8, height: 8, borderRadius: '50%', background: statusColor }} />
@@ -357,38 +360,40 @@ export const MeetingAiPanel: React.FC<Props> = ({
             <Download size={12} /> Download Recording + Transcript
           </button>
         )}
-      </div>
+        </div>
+      )}
 
-      {/* Sub-Tabs */}
-      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-        {(
-          [
-            ['transcript', 'Transcript'],
-            ['summary', 'Summary'],
-            ['actions', `Actions (${analysis?.actionItems.length || 0})`],
-            ['decisions', `Decisions (${analysis?.decisions.length || 0})`],
-            ['ask', 'Ask AI'],
-          ] as const
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              setTab(k);
-              if (k !== 'transcript' && k !== 'ask' && !analysis) onRefreshAnalysis();
-            }}
-            style={{
-              background: tab === k ? '#2B6CB0' : 'rgba(255,255,255,0.08)',
-              color: '#fff',
-              padding: '4px 8px',
-              fontSize: 11.5,
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* Sub-Tabs (AI Assistant shows Summary, Actions, Decisions, Ask AI; Transcript mode shows Live Transcript directly) */}
+      {panelMode === 'assistant' && (
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          {(
+            [
+              ['summary', 'Summary'],
+              ['actions', `Actions (${analysis?.actionItems.length || 0})`],
+              ['decisions', `Decisions (${analysis?.decisions.length || 0})`],
+              ['ask', 'Ask AI'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setTab(k);
+                if (k !== 'ask' && !analysis) onRefreshAnalysis();
+              }}
+              style={{
+                background: tab === k ? '#2B6CB0' : 'rgba(255,255,255,0.08)',
+                color: '#fff',
+                padding: '4px 8px',
+                fontSize: 11.5,
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Tab 1: Live Transcript */}
       {tab === 'transcript' && (

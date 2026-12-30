@@ -33,6 +33,8 @@ import {
   EyeOff,
   Link as LinkIcon,
   LogOut,
+  ChevronLeft,
+  ChevronRight,
   MessageSquare,
   Mail,
   Users,
@@ -778,6 +780,28 @@ export const ChatView: React.FC<Props> = ({
       .filter((a) => a.mimeType?.startsWith('image/') || m.type === 'gif')
       .map((a) => ({ ...a, senderName: m.sender.name, createdAt: m.created_at }))
   );
+
+  const lightboxPhotos = sharedPhotosInChat.map((p) => resolveApiUrl(p.url));
+  const lightboxIdx = lightboxUrl ? lightboxPhotos.indexOf(lightboxUrl) : -1;
+
+  useEffect(() => {
+    if (!lightboxUrl) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxUrl(null);
+      } else if (e.key === 'ArrowLeft' && lightboxPhotos.length > 1) {
+        e.preventDefault();
+        const cur = lightboxIdx >= 0 ? lightboxIdx : 0;
+        setLightboxUrl(lightboxPhotos[(cur - 1 + lightboxPhotos.length) % lightboxPhotos.length]);
+      } else if (e.key === 'ArrowRight' && lightboxPhotos.length > 1) {
+        e.preventDefault();
+        const cur = lightboxIdx >= 0 ? lightboxIdx : 0;
+        setLightboxUrl(lightboxPhotos[(cur + 1) % lightboxPhotos.length]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxUrl, lightboxIdx, lightboxPhotos.length]);
 
   const searchResults =
     inChatSearch.trim() || searchHasAttachment
@@ -1972,7 +1996,7 @@ export const ChatView: React.FC<Props> = ({
                 ) : (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 12 }}>
                     {sharedPhotosInChat.map((p, idx) => (
-                      <div key={p.id || idx} className="card" style={{ overflow: 'hidden', cursor: 'pointer' }} onClick={() => setLightboxUrl(p.url)}>
+                      <div key={p.id || idx} className="card" style={{ overflow: 'hidden', cursor: 'pointer' }} onClick={() => setLightboxUrl(resolveApiUrl(p.url))}>
                         <img src={p.url} alt={p.name} style={{ width: '100%', height: 150, objectFit: 'cover', display: 'block' }} />
                       </div>
                     ))}
@@ -3966,12 +3990,55 @@ export const ChatView: React.FC<Props> = ({
       {/* Image Lightbox */}
       {lightboxUrl && (
         <div className="modal-backdrop" onClick={() => setLightboxUrl(null)}>
-          <div style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh' }} onClick={(e) => e.stopPropagation()}>
-            <img src={lightboxUrl} alt="Full preview" style={{ maxWidth: '90vw', maxHeight: '85vh', borderRadius: 12 }} />
+          <div
+            style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {lightboxPhotos.length > 1 && lightboxIdx >= 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setLightboxUrl(lightboxPhotos[(lightboxIdx - 1 + lightboxPhotos.length) % lightboxPhotos.length])}
+                style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', zIndex: 5 }}
+                title="Previous (Left Arrow)"
+              >
+                <ChevronLeft size={18} />
+              </button>
+            )}
+            <img src={lightboxUrl} alt="Full preview" style={{ maxWidth: '90vw', maxHeight: '85vh', borderRadius: 12, display: 'block' }} />
+            {lightboxPhotos.length > 1 && lightboxIdx >= 0 && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setLightboxUrl(lightboxPhotos[(lightboxIdx + 1) % lightboxPhotos.length])}
+                style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', zIndex: 5 }}
+                title="Next (Right Arrow)"
+              >
+                <ChevronRight size={18} />
+              </button>
+            )}
+            {lightboxPhotos.length > 1 && lightboxIdx >= 0 && (
+              <div
+                style={{
+                  position: 'absolute',
+                  bottom: 12,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  background: 'rgba(15, 23, 42, 0.78)',
+                  color: '#fff',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  padding: '4px 10px',
+                  borderRadius: 999,
+                }}
+              >
+                {lightboxIdx + 1} / {lightboxPhotos.length}
+              </div>
+            )}
             <button
               className="btn btn-secondary btn-sm"
               onClick={() => setLightboxUrl(null)}
-              style={{ position: 'absolute', top: 12, right: 12 }}
+              style={{ position: 'absolute', top: 12, right: 12, zIndex: 5 }}
             >
               <X size={16} /> Close
             </button>

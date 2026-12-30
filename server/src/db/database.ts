@@ -295,6 +295,58 @@ export async function initSchema(): Promise<void> {
       created_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS meeting_records (
+      id TEXT PRIMARY KEY,
+      room_id TEXT NOT NULL,
+      meeting_code TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      call_type TEXT NOT NULL DEFAULT 'audio',
+      is_group INTEGER NOT NULL DEFAULT 0,
+      host_id TEXT NOT NULL,
+      participants TEXT NOT NULL DEFAULT '[]',
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      duration_seconds INTEGER NOT NULL DEFAULT 0,
+      overview TEXT NOT NULL DEFAULT '',
+      discussion_points TEXT NOT NULL DEFAULT '[]',
+      decisions TEXT NOT NULL DEFAULT '[]',
+      action_items TEXT NOT NULL DEFAULT '[]',
+      pending_questions TEXT NOT NULL DEFAULT '[]',
+      next_steps TEXT NOT NULL DEFAULT '[]',
+      retention_days INTEGER NOT NULL DEFAULT 90,
+      transcription_consent TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS meeting_transcripts (
+      id TEXT PRIMARY KEY,
+      meeting_record_id TEXT NOT NULL,
+      room_id TEXT NOT NULL,
+      speaker_id TEXT NOT NULL,
+      speaker_name TEXT NOT NULL,
+      text_encrypted TEXT NOT NULL,
+      language TEXT NOT NULL DEFAULT 'en-US',
+      timestamp_ms INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (meeting_record_id) REFERENCES meeting_records(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_meeting_transcripts_rec ON meeting_transcripts(meeting_record_id, timestamp_ms);
+
+    CREATE TABLE IF NOT EXISTS meeting_tasks (
+      id TEXT PRIMARY KEY,
+      meeting_record_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      assignee_id TEXT NOT NULL DEFAULT '',
+      assignee_name TEXT NOT NULL DEFAULT '',
+      due_text TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (meeting_record_id) REFERENCES meeting_records(id) ON DELETE CASCADE
+    );
   `);
 
   const alterCols = [

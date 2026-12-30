@@ -23,6 +23,12 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
+import {
+  MeetingAiPanel,
+  type MeetingActionItem,
+  type MeetingAnalysisState,
+  type TranscriptSegment,
+} from './MeetingAiPanel';
 import { getSocket } from '../services/socket';
 import { api, getToken, resolveApiUrl } from '../services/api';
 import type { User } from '../types';
@@ -70,7 +76,14 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [chatInput, setChatInput] = useState('');
   const [reactions, setReactions] = useState<Array<{ id: number; name: string; emoji: string }>>([]);
   const [remotePeers, setRemotePeers] = useState<Record<string, MediaStream>>({});
-  const [aiNotes, setAiNotes] = useState('');
+  const [transcriptSegments, setTranscriptSegments] = useState<TranscriptSegment[]>([]);
+  const [transcriptionEnabled, setTranscriptionEnabled] = useState(false);
+  const [transcriptionPaused, setTranscriptionPaused] = useState(false);
+  const [transcriptionLanguage, setTranscriptionLanguage] = useState('en-US');
+  const [transcriptionBy, setTranscriptionBy] = useState<string | null>(null);
+  const [hasConsented, setHasConsented] = useState<boolean | null>(null);
+  const [aiAnalysis, setAiAnalysis] = useState<MeetingAnalysisState | null>(null);
+  const [aiAnalyzing, setAiAnalyzing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [expandedTileId, setExpandedTileId] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
@@ -85,6 +98,11 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const recordedChunksRef = useRef<Blob[]>([]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pendingOfferPeersRef = useRef<string[]>([]);
+  const callStartedAtRef = useRef<string>(new Date().toISOString());
+  const consentListRef = useRef<Array<{ userId: string; name: string; consentedAt: string }>>([]);
+  const finalizedRef = useRef(false);
+  const segmentsRef = useRef<TranscriptSegment[]>([]);
+  segmentsRef.current = transcriptSegments;
 
   // When caller is on the outgoing ring screen and callee accepts, enter active room and queue WebRTC offer
   useEffect(() => {
@@ -291,7 +309,46 @@ export const WebRTCCallModal: React.FC<Props> = ({
         setMicMuted(true);
       };
 
+      const onTranscriptionState = ({
+        callId,
+        enabled,
+        paused,
+        language,
+        startedByName,
+      }: {
+        callId?: string;
+        enabled: boolean;
+        paused: boolean;
+        language?: string;
+        startedByName?: string;
+      }) => {
+        if (callId && callId !== session.callId && callId !== session.meetingCode) return;
+        setTranscriptionEnabled(enabled);
+        setTranscriptionPaused(paused);
+        if (language) setTranscriptionLanguage(language);
+        setTranscriptionBy(enabled ? startedByName || 'Participant' : null);
+      };
+
+      const onTranscriptionConsent = ({
+        userId: uid,
+        userName,
+        consented,
+      }: {
+        userId: string;
+        userName: string;
+        consented: boolean;
+      }) => {
+        if (consented && !consentListRef.current.some((c) => c.userId === uid)) {
+          consentListRef.current.push({ userId: uid, name: userName, consentedAt: new Date().toISOString() });
+        }
+      };
+
+      const onTranscriptSegment = (seg: TranscriptSegment) => {
+        setTranscriptSegments((prev) => (prev.some((x) => x.id === seg.id) ? prev : [...prev, seg]));
+      };
+
       const onEnded = () => {
+        void finalizeAiMeeting();
         cleanupMedia();
         onClose();
       };
@@ -308,6 +365,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
       sock.on('call:recording-state', onRecordingState);
       sock.on('meeting:reaction', onReaction);
       sock.on('meeting:force-mute', onForceMute);
+      sock.on('ai:transcription-state', onTranscriptionState);
+      sock.on('ai:transcription-consent', onTranscriptionConsent);
+      sock.on('ai:transcript-segment', onTranscriptSegment);
       sock.on('call:ended', onEnded);
 
       return () => {
@@ -323,6 +383,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
         sock.off('call:recording-state', onRecordingState);
         sock.off('meeting:reaction', onReaction);
         sock.off('meeting:force-mute', onForceMute);
+        sock.off('ai:transcription-state', onTranscriptionState);
+        sock.off('ai:transcription-consent', onTranscriptionConsent);
+        sock.off('ai:transcript-segment', onTranscriptSegment);
         sock.off('call:ended', onEnded);
       };
     };
@@ -455,7 +518,138 @@ export const WebRTCCallModal: React.FC<Props> = ({
     }
   };
 
+  // Real-time Speech-to-Text capture (Web Speech API + optional Whisper chunk fallback)
+  const speechRecCtor =
+    typeof window !== 'undefined'
+      ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+      : null;
+  const speechSupported = Boolean(speechRecCtor);
+
+  useEffect(() => {
+    const isRoomLive = session.mode === 'active' || session.mode === 'meeting';
+    if (!isRoomLive || !transcriptionEnabled || transcriptionPaused || hasConsented !== true || micMuted) {
+      return;
+    }
+
+    let stopped = false;
+    let recognition: any = null;
+    let chunkTimer: number | null = null;
+
+    if (speechRecCtor) {
+      const startRec = () => {
+        if (stopped) return;
+        try {
+          recognition = new speechRecCtor();
+          recognition.continuous = true;
+          recognition.interimResults = false;
+          recognition.lang = transcriptionLanguage || 'en-US';
+          recognition.onresult = (ev: any) => {
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              const res = ev.results[i];
+              if (res.isFinal) {
+                const spoken = String(res[0]?.transcript || '').trim();
+                if (spoken) {
+                  getSocket()?.emit('ai:transcript-segment', {
+                    id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                    callId: session.callId,
+                    meetingCode: session.meetingCode,
+                    text: spoken,
+                    language: transcriptionLanguage,
+                    timestampMs: Date.now(),
+                  });
+                }
+              }
+            }
+          };
+          recognition.onerror = () => {
+            // Restart gracefully on transient speech/network errors
+          };
+          recognition.onend = () => {
+            if (!stopped) {
+              window.setTimeout(startRec, 350);
+            }
+          };
+          recognition.start();
+        } catch {
+          // ignore duplicate start
+        }
+      };
+      startRec();
+    } else if (localStreamRef.current && localStreamRef.current.getAudioTracks().length > 0 && typeof MediaRecorder !== 'undefined') {
+      // Chunked audio STT fallback
+      const audioStream = new MediaStream(localStreamRef.current.getAudioTracks());
+      const captureChunk = () => {
+        if (stopped) return;
+        try {
+          const mr = new MediaRecorder(audioStream);
+          const chunks: Blob[] = [];
+          mr.ondataavailable = (e) => {
+            if (e.data.size > 0) chunks.push(e.data);
+          };
+          mr.onstop = async () => {
+            if (stopped || chunks.length === 0) return;
+            const blob = new Blob(chunks, { type: 'audio/webm' });
+            if (blob.size < 800) return;
+            const r = await api.sttChunk(blob, transcriptionLanguage).catch(() => ({ text: '', provider: '' }));
+            if (r.text) {
+              getSocket()?.emit('ai:transcript-segment', {
+                id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                callId: session.callId,
+                meetingCode: session.meetingCode,
+                text: r.text,
+                language: transcriptionLanguage,
+                timestampMs: Date.now(),
+              });
+            }
+          };
+          mr.start();
+          window.setTimeout(() => {
+            if (mr.state === 'recording') mr.stop();
+          }, 5500);
+        } catch {
+          // ignore unsupported audio recorder
+        }
+      };
+      captureChunk();
+      chunkTimer = window.setInterval(captureChunk, 6000);
+    }
+
+    return () => {
+      stopped = true;
+      try {
+        recognition?.stop();
+      } catch {}
+      if (chunkTimer) window.clearInterval(chunkTimer);
+    };
+  }, [session.mode, session.callId, transcriptionEnabled, transcriptionPaused, hasConsented, micMuted, transcriptionLanguage]);
+
+  const finalizeAiMeeting = async () => {
+    if (finalizedRef.current || segmentsRef.current.length === 0) return;
+    finalizedRef.current = true;
+    const partIds = Array.from(new Set([currentUser.id, ...session.targetUserIds, ...Object.keys(remotePeers)]));
+    const partObjs = partIds.map((id) => {
+      const u = id === currentUser.id ? currentUser : allUsers.find((x) => x.id === id);
+      return { id, name: u?.name || 'Participant' };
+    });
+    await api
+      .finalizeMeetingAi({
+        roomId: session.callId,
+        meetingCode: session.meetingCode,
+        title: session.title,
+        callType: session.type,
+        isGroup: session.isGroup,
+        participants: partObjs,
+        startedAt: callStartedAtRef.current,
+        endedAt: new Date().toISOString(),
+        durationSeconds: elapsed,
+        segments: segmentsRef.current,
+        consentList: consentListRef.current,
+      })
+      .catch(() => {});
+  };
+
   const handleEndCall = () => {
+    void finalizeAiMeeting();
     const roomCode = session.meetingCode || session.callId;
     getSocket()?.emit('meeting:leave', { meetingCode: roomCode });
     if (!session.meetingCode) {
@@ -475,14 +669,91 @@ export const WebRTCCallModal: React.FC<Props> = ({
     onClose();
   };
 
-  const generateMeetingNotes = async () => {
-    setSidePanel('ai');
-    const res = await api.aiMeetingNotes(
-      session.title,
-      chatMsgs.map((m) => ({ sender: m.sender.name, text: m.text })),
-      [currentUser.name, ...Object.keys(remotePeers).map((id) => allUsers.find((u) => u.id === id)?.name || 'Participant')]
-    );
-    setAiNotes(res.notes);
+  const refreshAiAnalysis = async () => {
+    setAiAnalyzing(true);
+    try {
+      const partNames = [
+        currentUser.name,
+        ...Object.keys(remotePeers).map((id) => allUsers.find((u) => u.id === id)?.name || 'Participant'),
+      ];
+      const res = await api.analyzeMeetingAi({
+        title: session.title,
+        segments: segmentsRef.current,
+        participantNames: partNames,
+      });
+      setAiAnalysis(res);
+    } finally {
+      setAiAnalyzing(false);
+    }
+  };
+
+  const startLiveTranscription = () => {
+    setHasConsented(true);
+    if (!consentListRef.current.some((c) => c.userId === currentUser.id)) {
+      consentListRef.current.push({ userId: currentUser.id, name: currentUser.name, consentedAt: new Date().toISOString() });
+    }
+    setTranscriptionEnabled(true);
+    setTranscriptionPaused(false);
+    setTranscriptionBy(currentUser.name);
+    getSocket()?.emit('ai:transcription-consent', {
+      callId: session.callId,
+      meetingCode: session.meetingCode,
+      consented: true,
+    });
+    getSocket()?.emit('ai:transcription-state', {
+      callId: session.callId,
+      meetingCode: session.meetingCode,
+      enabled: true,
+      paused: false,
+      language: transcriptionLanguage,
+    });
+  };
+
+  const toggleTranscriptionPause = () => {
+    const nextPaused = !transcriptionPaused;
+    setTranscriptionPaused(nextPaused);
+    getSocket()?.emit('ai:transcription-state', {
+      callId: session.callId,
+      meetingCode: session.meetingCode,
+      enabled: true,
+      paused: nextPaused,
+      language: transcriptionLanguage,
+    });
+  };
+
+  const stopLiveTranscription = () => {
+    setTranscriptionEnabled(false);
+    setTranscriptionPaused(false);
+    setTranscriptionBy(null);
+    getSocket()?.emit('ai:transcription-state', {
+      callId: session.callId,
+      meetingCode: session.meetingCode,
+      enabled: false,
+      paused: false,
+      language: transcriptionLanguage,
+    });
+  };
+
+  const handleConsent = (accepted: boolean) => {
+    setHasConsented(accepted);
+    if (accepted && !consentListRef.current.some((c) => c.userId === currentUser.id)) {
+      consentListRef.current.push({ userId: currentUser.id, name: currentUser.name, consentedAt: new Date().toISOString() });
+    }
+    getSocket()?.emit('ai:transcription-consent', {
+      callId: session.callId,
+      meetingCode: session.meetingCode,
+      consented: accepted,
+    });
+  };
+
+  const openAiAssistant = () => {
+    setSidePanel((p) => {
+      const next = p === 'ai' ? 'none' : 'ai';
+      if (next === 'ai' && segmentsRef.current.length > 0 && !aiAnalysis) {
+        void refreshAiAnalysis();
+      }
+      return next;
+    });
   };
 
   // Incoming Ring Screen
@@ -695,8 +966,68 @@ export const WebRTCCallModal: React.FC<Props> = ({
           >
             <CircleDot size={14} color="#EF4444" />
             <span>
-              Recording in progress — started by {recordingBy || currentUser.name}. It will be saved to Files & Chat when stopped.
+              Recording in progress — started by {recordingBy || currentUser.name}. It will be saved to Files &amp; Chat when stopped.
             </span>
+          </div>
+        )}
+
+        {/* Visible Transcription & Privacy Notification Banner */}
+        {transcriptionEnabled && (
+          <div
+            style={{
+              padding: '7px 20px',
+              background: transcriptionPaused ? 'rgba(245, 158, 11, 0.14)' : 'rgba(16, 185, 129, 0.14)',
+              borderBottom: '1px solid rgba(255,255,255,0.1)',
+              color: transcriptionPaused ? '#FDE68A' : '#A7F3D0',
+              fontSize: 12.5,
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Sparkles size={14} />
+              <span>
+                {transcriptionPaused
+                  ? 'Live transcription paused'
+                  : `Live transcription active — started by ${transcriptionBy || currentUser.name}`}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {hasConsented === null && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: '#10B981', color: '#fff', fontSize: 11.5, padding: '3px 9px' }}
+                    onClick={() => handleConsent(true)}
+                  >
+                    Allow My Audio
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ background: 'rgba(255,255,255,0.12)', color: '#fff', fontSize: 11.5, padding: '3px 9px' }}
+                    onClick={() => handleConsent(false)}
+                  >
+                    Decline
+                  </button>
+                </>
+              )}
+              {sidePanel !== 'ai' && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: '#2B6CB0', color: '#fff', fontSize: 11.5, padding: '3px 9px' }}
+                  onClick={() => setSidePanel('ai')}
+                >
+                  Open AI Assistant
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -875,11 +1206,17 @@ export const WebRTCCallModal: React.FC<Props> = ({
             })}
           </div>
 
-          {/* Side Panel: Chat / Participants / AI Notes */}
+          {/* Side Panel: Chat / Participants / AI Assistant */}
           {sidePanel !== 'none' && (
-            <div style={{ width: 310, background: '#111827', borderLeft: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', padding: 14 }}>
-              <h4 style={{ fontSize: 14.5, marginBottom: 12, textTransform: 'capitalize' }}>
-                {sidePanel === 'ai' ? 'AI Meeting Notes' : `Meeting ${sidePanel}`}
+            <div style={{ width: sidePanel === 'ai' ? 370 : 310, maxWidth: '92vw', background: '#111827', borderLeft: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', padding: 14, minHeight: 0 }}>
+              <h4 style={{ fontSize: 14.5, marginBottom: 12, textTransform: 'capitalize', display: 'flex', alignItems: 'center', gap: 6 }}>
+                {sidePanel === 'ai' ? (
+                  <>
+                    <Sparkles size={15} color="#93C5FD" /> AI Assistant
+                  </>
+                ) : (
+                  `Meeting ${sidePanel}`
+                )}
               </h4>
 
               {sidePanel === 'chat' && (
@@ -1006,9 +1343,42 @@ export const WebRTCCallModal: React.FC<Props> = ({
               )}
 
               {sidePanel === 'ai' && (
-                <div style={{ flex: 1, overflowY: 'auto', fontSize: 13, whiteSpace: 'pre-line', lineHeight: 1.5, color: '#E2E8F0' }}>
-                  {aiNotes || 'Generating AI meeting notes...'}
-                </div>
+                <MeetingAiPanel
+                  title={displayTitle}
+                  currentUser={currentUser}
+                  participants={Object.keys(remotePeers)
+                    .map((id) => allUsers.find((u) => u.id === id))
+                    .filter((u): u is User => Boolean(u))}
+                  segments={transcriptSegments}
+                  transcriptionEnabled={transcriptionEnabled}
+                  transcriptionPaused={transcriptionPaused}
+                  transcriptionLanguage={transcriptionLanguage}
+                  startedByName={transcriptionBy}
+                  hasConsented={hasConsented}
+                  speechSupported={speechSupported}
+                  onStartTranscription={startLiveTranscription}
+                  onTogglePause={toggleTranscriptionPause}
+                  onStopTranscription={stopLiveTranscription}
+                  onChangeLanguage={(lang) => {
+                    setTranscriptionLanguage(lang);
+                    if (transcriptionEnabled) {
+                      getSocket()?.emit('ai:transcription-state', {
+                        callId: session.callId,
+                        meetingCode: session.meetingCode,
+                        enabled: true,
+                        paused: transcriptionPaused,
+                        language: lang,
+                      });
+                    }
+                  }}
+                  onConsent={handleConsent}
+                  analysis={aiAnalysis}
+                  analyzing={aiAnalyzing}
+                  onRefreshAnalysis={refreshAiAnalysis}
+                  onUpdateActionItems={(items: MeetingActionItem[]) =>
+                    setAiAnalysis((prev) => (prev ? { ...prev, actionItems: items } : prev))
+                  }
+                />
               )}
             </div>
           )}
@@ -1095,9 +1465,10 @@ export const WebRTCCallModal: React.FC<Props> = ({
           <button
             className="btn"
             style={{ background: sidePanel === 'ai' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={generateMeetingNotes}
+            onClick={openAiAssistant}
+            title="AI Meeting Assistant (Live Transcript, Summary, Action Items, Decisions & Q&A)"
           >
-            <Sparkles size={17} /> AI Notes
+            <Sparkles size={17} /> AI Assistant
           </button>
 
           <button className="btn btn-danger" onClick={handleEndCall}>

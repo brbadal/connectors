@@ -14,6 +14,7 @@ import callsRoutes from './routes/calls.js';
 import filesRoutes from './routes/files.js';
 import notificationsRoutes from './routes/notifications.js';
 import aiRoutes from './routes/ai.js';
+import meetingAiRoutes from './routes/meetingAi.js';
 
 const app = express();
 const server = http.createServer(app);
@@ -43,6 +44,7 @@ app.use('/api/calls', callsRoutes);
 app.use('/api/files', filesRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/ai', aiRoutes);
+app.use('/api/meeting-ai', meetingAiRoutes);
 
 const PORT = Number(process.env.PORT || 4000);
 await initSchema();

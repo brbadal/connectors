@@ -573,6 +573,89 @@ export function setupSocket(io: Server): void {
     });
 
     // =====================
+    // AI Meeting Assistant Real-Time Transcription & Consent Sync
+    // =====================
+    socket.on(
+      'ai:transcription-state',
+      async ({
+        callId,
+        meetingCode,
+        enabled,
+        paused,
+        language,
+      }: {
+        callId: string;
+        meetingCode?: string;
+        enabled: boolean;
+        paused?: boolean;
+        language?: string;
+      }) => {
+        const u = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
+        const payload = {
+          callId,
+          meetingCode,
+          enabled,
+          paused: Boolean(paused),
+          language: language || 'en-US',
+          startedBy: userId,
+          startedByName: u?.name || 'Participant',
+        };
+        io.to(`call:${callId}`).emit('ai:transcription-state', payload);
+        if (meetingCode) {
+          io.to(`meeting:${meetingCode}`).emit('ai:transcription-state', payload);
+        }
+      }
+    );
+
+    socket.on(
+      'ai:transcription-consent',
+      async ({ callId, meetingCode, consented }: { callId: string; meetingCode?: string; consented: boolean }) => {
+        const u = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
+        const payload = { callId, meetingCode, userId, userName: u?.name || 'Participant', consented };
+        io.to(`call:${callId}`).emit('ai:transcription-consent', payload);
+        if (meetingCode) {
+          io.to(`meeting:${meetingCode}`).emit('ai:transcription-consent', payload);
+        }
+      }
+    );
+
+    socket.on(
+      'ai:transcript-segment',
+      async ({
+        id,
+        callId,
+        meetingCode,
+        text,
+        language,
+        timestampMs,
+      }: {
+        id?: string;
+        callId: string;
+        meetingCode?: string;
+        text: string;
+        language?: string;
+        timestampMs?: number;
+      }) => {
+        if (!text?.trim()) return;
+        const u = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
+        const payload = {
+          id: id || `seg-${uuid().slice(0, 8)}`,
+          callId,
+          meetingCode,
+          speakerId: userId,
+          speakerName: u?.name || 'Participant',
+          text: text.trim(),
+          language: language || 'en-US',
+          timestampMs: timestampMs || Date.now(),
+        };
+        io.to(`call:${callId}`).emit('ai:transcript-segment', payload);
+        if (meetingCode && meetingCode !== callId) {
+          io.to(`meeting:${meetingCode}`).emit('ai:transcript-segment', payload);
+        }
+      }
+    );
+
+    // =====================
     // Group Video Meeting Room Signaling
     // =====================
     socket.on('meeting:join', async ({ meetingCode }: { meetingCode: string }) => {

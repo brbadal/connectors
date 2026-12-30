@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Video, Plus, Copy, Check, Calendar as CalIcon, Clock, X } from 'lucide-react';
 import { api } from '../services/api';
+import { MeetingHistoryPanel } from './MeetingHistoryPanel';
 import type { Meeting, User } from '../types';
 
 interface Props {
@@ -197,7 +198,10 @@ export const MeetingsCalendarView: React.FC<Props> = ({ mode, currentUser, allUs
         </div>
       </div>
 
-      {/* Meeting History */}
+      {/* AI Meeting History & Intelligence */}
+      {mode === 'meetings' && <MeetingHistoryPanel />}
+
+      {/* Legacy Ended Meetings */}
       {past.length > 0 && (
         <div>
           <h3 style={{ fontSize: 16, marginBottom: 12 }}>Meeting History</h3>

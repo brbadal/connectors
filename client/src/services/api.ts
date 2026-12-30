@@ -260,4 +260,68 @@ export const api = {
       body: JSON.stringify({ title, chatMessages, participants }),
     }),
   aiSearch: (q: string) => request<{ results: any[] }>(`/ai/search?q=${encodeURIComponent(q)}`),
+
+  // AI Meeting Assistant
+  sttChunk: (audio: Blob, language = 'en-US') => {
+    const fd = new FormData();
+    fd.append('audio', audio, 'chunk.webm');
+    fd.append('language', language);
+    return request<{ text: string; provider: string }>('/meeting-ai/stt', { method: 'POST', body: fd });
+  },
+  analyzeMeetingAi: (payload: {
+    title: string;
+    segments: Array<{ id?: string; speakerId?: string; speakerName: string; text: string; language?: string; timestampMs: number }>;
+    participantNames: string[];
+  }) =>
+    request<{
+      overview: string;
+      discussionPoints: string[];
+      decisions: Array<{ id: string; text: string; participants: string[]; timestampMs: number; segmentId?: string }>;
+      actionItems: Array<{
+        id: string;
+        text: string;
+        assigneeName: string;
+        deadline: string;
+        status: 'open' | 'done';
+        timestampMs?: number;
+        segmentId?: string;
+      }>;
+      pendingQuestions: Array<{ id: string; text: string; speakerName: string; timestampMs: number }>;
+      nextSteps: string[];
+    }>('/meeting-ai/analyze', { method: 'POST', body: JSON.stringify(payload) }),
+  askMeetingAi: (payload: {
+    question: string;
+    title: string;
+    segments: Array<{ id?: string; speakerName: string; text: string; timestampMs: number }>;
+    participantNames: string[];
+  }) =>
+    request<{
+      answer: string;
+      citations: Array<{ id: string; speakerName: string; text: string; timestampMs: number }>;
+    }>('/meeting-ai/ask', { method: 'POST', body: JSON.stringify(payload) }),
+  finalizeMeetingAi: (payload: {
+    roomId: string;
+    meetingCode?: string;
+    title: string;
+    callType: 'audio' | 'video';
+    isGroup: boolean;
+    participants: Array<{ id: string; name: string }>;
+    startedAt: string;
+    endedAt: string;
+    durationSeconds: number;
+    segments: Array<{ id?: string; speakerId?: string; speakerName: string; text: string; language?: string; timestampMs: number }>;
+    consentList?: Array<{ userId: string; name: string; consentedAt: string }>;
+  }) => request<{ id: string; overview: string }>('/meeting-ai/finalize', { method: 'POST', body: JSON.stringify(payload) }),
+  getMeetingHistory: (q = '', type = 'all') =>
+    request<{ records: any[] }>(`/meeting-ai/history?q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`),
+  getMeetingHistoryDetail: (id: string) =>
+    request<{ record: any; transcript: any[]; tasks: any[] }>(`/meeting-ai/history/${id}`),
+  updateMeetingHistory: (id: string, body: Record<string, unknown>) =>
+    request(`/meeting-ai/history/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  createMeetingTask: (id: string, body: { title: string; assigneeId?: string; assigneeName?: string; dueText?: string }) =>
+    request<{ task: any }>(`/meeting-ai/history/${id}/tasks`, { method: 'POST', body: JSON.stringify(body) }),
+  updateMeetingTask: (taskId: string, body: { status?: 'open' | 'done'; title?: string; assigneeName?: string; dueText?: string }) =>
+    request(`/meeting-ai/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  shareMeetingSummary: (id: string) => request<{ ok: boolean; sharedWith: number }>(`/meeting-ai/history/${id}/share`, { method: 'POST' }),
+  deleteMeetingHistory: (id: string) => request(`/meeting-ai/history/${id}`, { method: 'DELETE' }),
 };

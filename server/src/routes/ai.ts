@@ -28,11 +28,17 @@ const TRANSLATIONS: Record<string, Record<string, string>> = {
   },
 };
 
+function stripCodeFences(input: string): string {
+  return input.replace(/```[a-zA-Z0-9_-]*\n?/g, '').replace(/```/g, '').trim();
+}
+
 function extractActionItems(texts: string[]): string[] {
   const actionKeywords = /\b(will|need to|please|let's|let us|remember|review|upload|finalize|schedule|test|fix|share|check|send)\b/i;
   const items: string[] = [];
-  for (const t of texts) {
-    const sentences = t.split(/[.!?]+/).map((s) => s.trim()).filter(Boolean);
+  for (const raw of texts) {
+    // Strip URLs before sentence splitting so domains like app.asana.com aren't split on '.'
+    const cleaned = stripCodeFences(raw).replace(/https?:\/\/[^\s]+/gi, '').replace(/\s+/g, ' ').trim();
+    const sentences = cleaned.split(/(?:[.!?](?:\s|$)|\n)+/).map((s) => s.trim()).filter(Boolean);
     for (const s of sentences) {
       if (actionKeywords.test(s) && s.length > 12) {
         items.push(s.charAt(0).toUpperCase() + s.slice(1));
@@ -307,7 +313,12 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
   const participants = Array.from(new Set(ordered.map((r) => r.sender_name)));
   const texts = ordered.map((r) => r.content).filter(Boolean);
   const actionItems = extractActionItems(texts);
-  const keyPoints = ordered.slice(-5).map((r) => `• ${r.sender_name}: ${r.content.slice(0, 120)}${r.content.length > 120 ? '...' : ''}`);
+  const keyPoints = ordered
+    .slice(-5)
+    .map((r) => {
+      const clean = stripCodeFences(r.content).replace(/\s+/g, ' ').trim();
+      return `• ${r.sender_name}: ${clean.slice(0, 110)}${clean.length > 110 ? '...' : ''}`;
+    });
 
   // Extract URLs / Links
   const links: Array<{ url: string; sender: string; context: string }> = [];

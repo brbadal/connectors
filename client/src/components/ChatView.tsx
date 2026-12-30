@@ -172,6 +172,10 @@ export const ChatView: React.FC<Props> = ({
   const [profileModalUser, setProfileModalUser] = useState<User | null>(null);
   const [profileTab, setProfileTab] = useState<'overview' | 'contact'>('overview');
   const [messages, setMessages] = useState<Message[]>([]);
+  const messagesCacheRef = useRef<Record<string, Message[]>>({});
+  const prefetchingRef = useRef<Set<string>>(new Set());
+  const activeConvIdRef = useRef<string | null>(activeConvId);
+  activeConvIdRef.current = activeConvId;
   const [draftsByConv, setDraftsByConv] = useState<Record<string, string>>({});
   const text = activeConvId ? draftsByConv[activeConvId] || '' : '';
   const setText = (next: string | ((prev: string) => string)) => {
@@ -359,13 +363,22 @@ export const ChatView: React.FC<Props> = ({
     setLastReadCutoff(currentConv && currentConv.unread_count > 0 ? ((currentConv as any).last_read_at || null) : null);
     requestAnimationFrame(() => composerRef.current?.focus());
 
+    // Instant switch from in-memory cache (0ms), then silent background refresh
+    const cached = messagesCacheRef.current[activeConvId];
+    if (cached) {
+      setMessages(cached);
+    } else {
+      setMessages([]);
+    }
+    setAiSummary(null);
+    setAiSuggestions([]);
+
     const load = async () => {
       const res = await api.getMessages(activeConvId);
       const decrypted = await Promise.all((res.messages as Message[]).map(decryptMsgObj));
+      messagesCacheRef.current[activeConvId] = decrypted;
       if (!cancelled) {
         setMessages(decrypted);
-        setAiSummary(null);
-        setAiSuggestions([]);
         api.markConversationRead(activeConvId).then(onRefreshConversations).catch(() => {});
       }
     };
@@ -411,6 +424,40 @@ export const ChatView: React.FC<Props> = ({
       sock?.off('typing:update', onTyping);
     };
   }, [activeConvId, currentUser.id, e2eePrivateKey]);
+
+  // Keep cache in sync with live message updates for the active conversation
+  useEffect(() => {
+    if (activeConvId && messages.length > 0) {
+      messagesCacheRef.current[activeConvId] = messages;
+    }
+  }, [activeConvId, messages]);
+
+  const prefetchConversation = async (convId: string) => {
+    if (!convId || messagesCacheRef.current[convId] || prefetchingRef.current.has(convId)) return;
+    prefetchingRef.current.add(convId);
+    try {
+      const res = await api.getMessages(convId);
+      const decrypted = await Promise.all((res.messages as Message[]).map(decryptMsgObj));
+      messagesCacheRef.current[convId] = decrypted;
+    } catch {
+      // ignore prefetch errors
+    } finally {
+      prefetchingRef.current.delete(convId);
+    }
+  };
+
+  // Pre-warm top 6 conversations in background so first-click switching is instant
+  useEffect(() => {
+    if (conversations.length === 0) return;
+    const timer = window.setTimeout(() => {
+      conversations.slice(0, 6).forEach((c) => {
+        if (c.id !== activeConvIdRef.current) {
+          void prefetchConversation(c.id);
+        }
+      });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [conversations.length, e2eePrivateKey]);
 
   useEffect(() => {
     justSwitchedConvRef.current = true;
@@ -1472,6 +1519,7 @@ export const ChatView: React.FC<Props> = ({
                 <div className="conv-row-wrap">
                 <button
                   className={`list-item ${c.id === activeConvId ? 'list-item--active' : ''}`}
+                  onMouseEnter={() => void prefetchConversation(c.id)}
                   onClick={() => {
                     onSelectConv(c.id);
                     setHeaderTab('chat');

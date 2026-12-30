@@ -22,6 +22,7 @@ import {
   Check,
   ChevronDown,
   FileText,
+  Smile,
 } from 'lucide-react';
 import { Avatar } from './Avatar';
 import {
@@ -78,6 +79,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [chatMsgs, setChatMsgs] = useState<Array<{ id: string; sender: { name: string }; text: string; fileUrl?: string; fileName?: string }>>([]);
   const [chatInput, setChatInput] = useState('');
   const [reactions, setReactions] = useState<Array<{ id: number; name: string; emoji: string }>>([]);
+  const [showReactionsMenu, setShowReactionsMenu] = useState(false);
   const [remotePeers, setRemotePeers] = useState<Record<string, MediaStream>>({});
   const [transcriptSegments, setTranscriptSegments] = useState<TranscriptSegment[]>([]);
   const [transcriptionEnabled, setTranscriptionEnabled] = useState(false);
@@ -1619,107 +1621,163 @@ export const WebRTCCallModal: React.FC<Props> = ({
         </div>
 
         {/* Bottom Controls Bar */}
-        <div style={{ padding: '14px 20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, borderTop: '1px solid rgba(255,255,255,0.08)', flexWrap: 'wrap' }}>
-          <button
-            className="btn"
-            style={{ background: micMuted ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={toggleMic}
-          >
-            {micMuted ? <MicOff size={17} /> : <Mic size={17} />}
-            {micMuted ? 'Unmute' : 'Mute'}
-          </button>
-
-          <button
-            className="btn"
-            style={{ background: camOff ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={toggleCam}
-          >
-            {camOff ? <VideoOff size={17} /> : <Video size={17} />}
-            {camOff ? 'Start Video' : 'Stop Video'}
-          </button>
-
-          <button
-            className="btn"
-            style={{ background: screenSharing ? '#06B6D4' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={toggleScreenShare}
-          >
-            <MonitorUp size={17} /> {screenSharing ? 'Stop Share' : 'Share Screen'}
-          </button>
-
-          <button
-            className="btn"
-            style={{ background: speakerMuted ? '#F59E0B' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={() => setSpeakerMuted((s) => !s)}
-            title="Speaker control"
-          >
-            {speakerMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-          </button>
-
-          <button
-            className="btn"
-            style={{ background: recording ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={toggleRecording}
-          >
-            <CircleDot size={17} /> {recording ? 'Stop Rec' : 'Record'}
-          </button>
-
-          {['👍', '❤️', '🎉'].map((em) => (
-            <button
-              key={em}
-              className="btn btn-sm"
-              style={{ background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 16 }}
-              onClick={() =>
-                getSocket()?.emit('meeting:reaction', {
-                  meetingCode: session.meetingCode || session.callId,
-                  emoji: em,
-                })
-              }
+        <div style={{ position: 'relative', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          {showReactionsMenu && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 'calc(100% + 10px)',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                background: '#1E293B',
+                border: '1px solid rgba(255,255,255,0.16)',
+                borderRadius: 999,
+                padding: '6px 10px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+                zIndex: 60,
+              }}
             >
-              {em}
-            </button>
-          ))}
-
-          <button
-            className="btn"
-            style={{ background: sidePanel === 'chat' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={() => setSidePanel((p) => (p === 'chat' ? 'none' : 'chat'))}
-          >
-            <MessageSquare size={17} />
-          </button>
-
-          <button
-            className="btn"
-            style={{ background: sidePanel === 'participants' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
-          >
-            <Users size={17} />
-            <span style={{ fontSize: 12.5, fontWeight: 700 }}>{totalJoined}</span>
-          </button>
-
-          <button
-            className="btn"
+              {['👍', '❤️', '🎉', '👏', '😂'].map((em) => (
+                <button
+                  key={em}
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: 'rgba(255,255,255,0.08)', color: '#fff', fontSize: 18, padding: '4px 8px', borderRadius: 999 }}
+                  onClick={() => {
+                    getSocket()?.emit('meeting:reaction', {
+                      meetingCode: session.meetingCode || session.callId,
+                      emoji: em,
+                    });
+                    setShowReactionsMenu(false);
+                  }}
+                >
+                  {em}
+                </button>
+              ))}
+            </div>
+          )}
+          <div
             style={{
-              background: transcriptionEnabled && !transcriptionPaused ? '#10B981' : sidePanel === 'ai' && aiPanelMode === 'transcript' ? '#2B6CB0' : 'rgba(255,255,255,0.12)',
-              color: '#fff',
+              padding: '12px 16px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              flexWrap: 'nowrap',
+              overflowX: 'auto',
             }}
-            onClick={openTranscriptToolbar}
-            title="Live Transcript (starts/shows real-time captions & transcript)"
           >
-            <FileText size={17} /> Transcript
-          </button>
+            <button
+              className="btn"
+              style={{ background: micMuted ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 11px', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={toggleMic}
+              title={micMuted ? 'Unmute microphone' : 'Mute microphone'}
+            >
+              {micMuted ? <MicOff size={16} /> : <Mic size={16} />}
+              {micMuted ? 'Unmute' : 'Mute'}
+            </button>
 
-          <button
-            className="btn"
-            style={{ background: sidePanel === 'ai' && aiPanelMode === 'assistant' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff' }}
-            onClick={openAiAssistant}
-            title="AI Meeting Assistant (Summary, Action Items, Decisions & Ask AI)"
-          >
-            <Sparkles size={17} /> AI Assistant
-          </button>
+            <button
+              className="btn"
+              style={{ background: camOff ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 11px', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={toggleCam}
+              title={camOff ? 'Start Video' : 'Stop Video'}
+            >
+              {camOff ? <VideoOff size={16} /> : <Video size={16} />}
+              {camOff ? 'Video' : 'Stop Video'}
+            </button>
 
-          <button className="btn btn-danger" onClick={handleEndCall}>
-            <PhoneOff size={17} /> Leave
-          </button>
+            <button
+              className="btn"
+              style={{ background: screenSharing ? '#06B6D4' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 11px', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={toggleScreenShare}
+              title={screenSharing ? 'Stop sharing screen' : 'Share Screen'}
+            >
+              <MonitorUp size={16} /> {screenSharing ? 'Stop Share' : 'Share'}
+            </button>
+
+            <button
+              className="btn"
+              style={{ background: speakerMuted ? '#F59E0B' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 10px', flexShrink: 0 }}
+              onClick={() => setSpeakerMuted((s) => !s)}
+              title={speakerMuted ? 'Unmute speaker' : 'Mute speaker'}
+            >
+              {speakerMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+            </button>
+
+            <button
+              className="btn"
+              style={{ background: recording ? '#EF4444' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 11px', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={toggleRecording}
+              title={recording ? 'Stop Recording' : 'Record Call'}
+            >
+              <CircleDot size={16} /> {recording ? 'Stop Rec' : 'Record'}
+            </button>
+
+            <button
+              className="btn"
+              style={{ background: showReactionsMenu ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 10px', flexShrink: 0 }}
+              onClick={() => setShowReactionsMenu((v) => !v)}
+              title="Send reaction"
+            >
+              <Smile size={16} />
+            </button>
+
+            <button
+              className="btn"
+              style={{ background: sidePanel === 'chat' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 10px', flexShrink: 0 }}
+              onClick={() => setSidePanel((p) => (p === 'chat' ? 'none' : 'chat'))}
+              title="Meeting Chat"
+            >
+              <MessageSquare size={16} />
+            </button>
+
+            <button
+              className="btn"
+              style={{ background: sidePanel === 'participants' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 10px', flexShrink: 0 }}
+              onClick={() => setSidePanel((p) => (p === 'participants' ? 'none' : 'participants'))}
+              title="Participants"
+            >
+              <Users size={16} />
+              <span style={{ fontSize: 12.5, fontWeight: 700 }}>{totalJoined}</span>
+            </button>
+
+            <button
+              className="btn"
+              style={{
+                background: transcriptionEnabled && !transcriptionPaused ? '#10B981' : sidePanel === 'ai' && aiPanelMode === 'transcript' ? '#2B6CB0' : 'rgba(255,255,255,0.12)',
+                color: '#fff',
+                padding: '8px 11px',
+                fontSize: 13,
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+              }}
+              onClick={openTranscriptToolbar}
+              title="Live Transcript (starts/shows real-time captions & transcript)"
+            >
+              <FileText size={16} /> Transcript
+            </button>
+
+            <button
+              className="btn"
+              style={{ background: sidePanel === 'ai' && aiPanelMode === 'assistant' ? '#2B6CB0' : 'rgba(255,255,255,0.12)', color: '#fff', padding: '8px 11px', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={openAiAssistant}
+              title="AI Meeting Assistant (Summary, Action Items, Decisions & Ask AI)"
+            >
+              <Sparkles size={16} /> AI Assistant
+            </button>
+
+            <button
+              className="btn btn-danger"
+              style={{ padding: '8px 13px', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}
+              onClick={handleEndCall}
+            >
+              <PhoneOff size={16} /> Leave
+            </button>
+          </div>
         </div>
       </div>
     </div>

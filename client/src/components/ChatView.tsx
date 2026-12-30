@@ -213,13 +213,20 @@ export const ChatView: React.FC<Props> = ({
     summary: string;
     actionItems: string[];
     links?: Array<{ url: string; sender: string; context: string }>;
-    ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string }>;
+    ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string; urls?: string[] }>;
     notes?: Array<{ sender: string; text: string }>;
     docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
     participants?: string[];
     messageCount?: number;
   } | null>(null);
-  const [dismissedCatchUpIds, setDismissedCatchUpIds] = useState<string[]>([]);
+  const [dismissedCatchUpIds, setDismissedCatchUpIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(`connectors_dismissed_catchup_${currentUser.id}`);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [aiSuggestions, setAiSuggestions] = useState<string[]>([]);
   const [recording, setRecording] = useState(false);
   const [inChatSearch, setInChatSearch] = useState('');
@@ -2078,7 +2085,15 @@ export const ChatView: React.FC<Props> = ({
                     <button
                       type="button"
                       className="btn-icon"
-                      onClick={() => setDismissedCatchUpIds((prev) => [...prev, activeConv.id])}
+                      onClick={() => {
+                        setDismissedCatchUpIds((prev) => {
+                          const next = Array.from(new Set([...prev, activeConv.id]));
+                          try {
+                            localStorage.setItem(`connectors_dismissed_catchup_${currentUser.id}`, JSON.stringify(next));
+                          } catch {}
+                          return next;
+                        });
+                      }}
                       title="Dismiss"
                     >
                       <X size={14} />
@@ -4051,12 +4066,11 @@ export const ChatView: React.FC<Props> = ({
                 )}
               </div>
 
-              {/* Right Drawer: In-Chat Search / Pinned / AI Summary */}
-              {drawer !== 'none' && (
+              {/* Right Drawer: In-Chat Search / Pinned */}
+              {(drawer === 'search' || drawer === 'pinned') && (
                 <div
                   style={{
-                    width: drawer === 'ai' ? 390 : 310,
-                    maxWidth: '42vw',
+                    width: 310,
                     background: 'var(--bg-surface)',
                     borderLeft: '1px solid var(--border-subtle)',
                     padding: 16,
@@ -4070,7 +4084,7 @@ export const ChatView: React.FC<Props> = ({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
                     <h4 style={{ fontSize: 15, fontWeight: 700 }}>
-                      {drawer === 'search' ? 'Find in chat' : drawer === 'pinned' ? 'Pinned Messages' : 'AI Conversation Summary'}
+                      {drawer === 'search' ? 'Find in chat' : 'Pinned Messages'}
                     </h4>
                     <button className="btn-icon" onClick={() => setDrawer('none')}>
                       <X size={16} />
@@ -4227,159 +4241,6 @@ export const ChatView: React.FC<Props> = ({
                       )}
                     </div>
                   )}
-
-                  {drawer === 'ai' && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 13 }}>
-                      {!aiSummary ? (
-                        <div style={{ color: 'var(--text-muted)' }}>Analyzing conversation, docs, links &amp; tickets...</div>
-                      ) : (
-                        <>
-                          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                            {(
-                              [
-                                ['all', 'All'],
-                                ['tickets', `Tickets (${aiSummary.ticketsAndFeedback?.length || 0})`],
-                                ['links', `Links (${aiSummary.links?.length || 0})`],
-                                ['docs', `Docs (${aiSummary.docs?.length || 0})`],
-                                ['notes', `Notes (${aiSummary.notes?.length || 0})`],
-                              ] as const
-                            ).map(([k, label]) => (
-                              <button
-                                key={k}
-                                type="button"
-                                className={`btn btn-sm ${aiTab === k ? 'btn-primary' : 'btn-secondary'}`}
-                                onClick={() => setAiTab(k)}
-                                style={{ padding: '4px 8px', fontSize: 11 }}
-                              >
-                                {label}
-                              </button>
-                            ))}
-                          </div>
-
-                          {aiTab === 'all' && (
-                            <>
-                              <div className="card" style={{ padding: 12, whiteSpace: 'pre-line', lineHeight: 1.55, overflowWrap: 'anywhere' }}>
-                                {aiSummary.summary}
-                              </div>
-
-                              <div>
-                                <div style={{ fontWeight: 700, marginBottom: 6 }}>Action Items</div>
-                                {aiSummary.actionItems.length === 0 ? (
-                                  <div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>No explicit action items detected.</div>
-                                ) : (
-                                  <ul style={{ paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, margin: 0 }}>
-                                    {aiSummary.actionItems.map((a, i) => (
-                                      <li key={i} style={{ lineHeight: 1.45, overflowWrap: 'anywhere' }}>{a}</li>
-                                    ))}
-                                  </ul>
-                                )}
-                              </div>
-                            </>
-                          )}
-
-                          {(aiTab === 'all' || aiTab === 'tickets') && (
-                            <div>
-                              <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                                DD Tickets &amp; Feedback ({aiSummary.ticketsAndFeedback?.length || 0})
-                              </div>
-                              {!aiSummary.ticketsAndFeedback || aiSummary.ticketsAndFeedback.length === 0 ? (
-                                <div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>No tickets or feedback mentioned yet.</div>
-                              ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                  {aiSummary.ticketsAndFeedback.map((t, i) => (
-                                    <div key={i} className="card" style={{ padding: 10 }}>
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                                        <span style={{ fontWeight: 700, fontSize: 12 }}>{t.sender}</span>
-                                        <span className="badge" style={{ fontSize: 10.5 }}>{t.tag}</span>
-                                      </div>
-                                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', overflowWrap: 'anywhere', lineHeight: 1.45 }}>{t.text}</div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {(aiTab === 'all' || aiTab === 'links') && (
-                            <div>
-                              <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                                Shared Links ({aiSummary.links?.length || 0})
-                              </div>
-                              {!aiSummary.links || aiSummary.links.length === 0 ? (
-                                <div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>No links shared yet.</div>
-                              ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                  {aiSummary.links.map((l, i) => (
-                                    <a
-                                      key={i}
-                                      href={l.url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="card"
-                                      style={{ padding: 10, display: 'block', textDecoration: 'none', color: 'var(--brand-primary)', overflowWrap: 'anywhere' }}
-                                    >
-                                      <div style={{ fontWeight: 600, fontSize: 12.5, lineHeight: 1.4 }}>{l.url}</div>
-                                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>Shared by {l.sender}</div>
-                                    </a>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {(aiTab === 'all' || aiTab === 'docs') && (
-                            <div>
-                              <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                                Shared Docs &amp; Files ({aiSummary.docs?.length || 0})
-                              </div>
-                              {!aiSummary.docs || aiSummary.docs.length === 0 ? (
-                                <div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>No documents shared yet.</div>
-                              ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                  {aiSummary.docs.map((d, i) => (
-                                    <a
-                                      key={i}
-                                      href={resolveApiUrl(d.downloadUrl || d.url)}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="card"
-                                      style={{ padding: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'var(--text-primary)' }}
-                                    >
-                                      <div style={{ minWidth: 0 }}>
-                                        <div style={{ fontWeight: 600, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
-                                        {d.senderName && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>By {d.senderName}</div>}
-                                      </div>
-                                      <Download size={14} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
-                                    </a>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {(aiTab === 'all' || aiTab === 'notes') && (
-                            <div>
-                              <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                                Notes &amp; Pinned ({aiSummary.notes?.length || 0})
-                              </div>
-                              {!aiSummary.notes || aiSummary.notes.length === 0 ? (
-                                <div style={{ color: 'var(--text-muted)', fontSize: 12.5 }}>No notes or pinned highlights yet.</div>
-                              ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                  {aiSummary.notes.map((n, i) => (
-                                    <div key={i} className="card" style={{ padding: 10 }}>
-                                      <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 3 }}>{n.sender}</div>
-                                      <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', overflowWrap: 'anywhere', lineHeight: 1.45 }}>{n.text}</div>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -4387,6 +4248,200 @@ export const ChatView: React.FC<Props> = ({
           </>
         )}
       </div>
+
+      {/* AI Conversation Summary Modal (keeps main chat area spacious) */}
+      {drawer === 'ai' && (
+        <div className="modal-backdrop" onClick={() => setDrawer('none')}>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{ width: '100%', maxWidth: 740, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}
+          >
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Sparkles size={18} color="var(--brand-primary)" />
+                <h3>Group &amp; Chat Catch-Up Summary</h3>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={loadAiSummary}>
+                  Refresh
+                </button>
+                <button className="btn-icon" onClick={() => setDrawer('none')}>
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="modal-body" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13.5 }}>
+              {!aiSummary ? (
+                <div style={{ color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>
+                  Analyzing conversation, docs, links &amp; tickets...
+                </div>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['tickets', `Tickets & Feedback (${aiSummary.ticketsAndFeedback?.length || 0})`],
+                        ['links', `Links (${aiSummary.links?.length || 0})`],
+                        ['docs', `Docs (${aiSummary.docs?.length || 0})`],
+                        ['notes', `Notes (${aiSummary.notes?.length || 0})`],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={`btn btn-sm ${aiTab === k ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => setAiTab(k)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {aiTab === 'all' && (
+                    <>
+                      <div className="card" style={{ padding: 14, whiteSpace: 'pre-line', lineHeight: 1.55, overflowWrap: 'anywhere' }}>
+                        {aiSummary.summary}
+                      </div>
+
+                      <div>
+                        <div style={{ fontWeight: 700, marginBottom: 8 }}>Action Items</div>
+                        {aiSummary.actionItems.length === 0 ? (
+                          <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No explicit action items detected.</div>
+                        ) : (
+                          <ul style={{ paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 6, margin: 0 }}>
+                            {aiSummary.actionItems.map((a, i) => (
+                              <li key={i} style={{ lineHeight: 1.45, overflowWrap: 'anywhere' }}>{a}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {(aiTab === 'all' || aiTab === 'tickets') && (
+                    <div>
+                      <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                        DD Tickets &amp; Feedback ({aiSummary.ticketsAndFeedback?.length || 0})
+                      </div>
+                      {!aiSummary.ticketsAndFeedback || aiSummary.ticketsAndFeedback.length === 0 ? (
+                        <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No tickets or feedback mentioned yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {aiSummary.ticketsAndFeedback.map((t, i) => (
+                            <div key={i} className="card" style={{ padding: 12 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                                <span style={{ fontWeight: 700, fontSize: 12.5 }}>{t.sender}</span>
+                                <span className="badge" style={{ fontSize: 11 }}>{t.tag}</span>
+                              </div>
+                              <div style={{ fontSize: 13, color: 'var(--text-secondary)', overflowWrap: 'anywhere', lineHeight: 1.45 }}>
+                                {t.text}
+                              </div>
+                              {t.urls && t.urls.length > 0 && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
+                                  {t.urls.map((u, ui) => (
+                                    <a
+                                      key={ui}
+                                      href={u}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      style={{ fontSize: 12.5, color: 'var(--brand-primary)', textDecoration: 'underline', overflowWrap: 'anywhere' }}
+                                    >
+                                      {u}
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(aiTab === 'all' || aiTab === 'links') && (
+                    <div>
+                      <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                        Shared Links ({aiSummary.links?.length || 0})
+                      </div>
+                      {!aiSummary.links || aiSummary.links.length === 0 ? (
+                        <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No links shared yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {aiSummary.links.map((l, i) => (
+                            <a
+                              key={i}
+                              href={l.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="card"
+                              style={{ padding: 11, display: 'block', textDecoration: 'none', color: 'var(--brand-primary)', overflowWrap: 'anywhere' }}
+                            >
+                              <div style={{ fontWeight: 600, fontSize: 13, lineHeight: 1.4 }}>{l.url}</div>
+                              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>Shared by {l.sender}</div>
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(aiTab === 'all' || aiTab === 'docs') && (
+                    <div>
+                      <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                        Shared Docs &amp; Files ({aiSummary.docs?.length || 0})
+                      </div>
+                      {!aiSummary.docs || aiSummary.docs.length === 0 ? (
+                        <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No documents shared yet.</div>
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
+                          {aiSummary.docs.map((d, i) => (
+                            <a
+                              key={i}
+                              href={resolveApiUrl(d.downloadUrl || d.url)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="card"
+                              style={{ padding: 11, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'var(--text-primary)' }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
+                                {d.senderName && <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>By {d.senderName}</div>}
+                              </div>
+                              <Download size={15} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(aiTab === 'all' || aiTab === 'notes') && (
+                    <div>
+                      <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                        Notes &amp; Pinned ({aiSummary.notes?.length || 0})
+                      </div>
+                      {!aiSummary.notes || aiSummary.notes.length === 0 ? (
+                        <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>No notes or pinned highlights yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {aiSummary.notes.map((n, i) => (
+                            <div key={i} className="card" style={{ padding: 11 }}>
+                              <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 3 }}>{n.sender}</div>
+                              <div style={{ fontSize: 13, color: 'var(--text-secondary)', overflowWrap: 'anywhere', lineHeight: 1.45 }}>{n.text}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Forward Modal */}
       {forwardingMsg && (

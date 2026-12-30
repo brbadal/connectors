@@ -33,15 +33,19 @@ function stripCodeFences(input: string): string {
 }
 
 function extractActionItems(texts: string[]): string[] {
-  const actionKeywords = /\b(will|need to|please|let's|let us|remember|review|upload|finalize|schedule|test|fix|share|check|send)\b/i;
+  const actionKeywords = /\b(will|need to|please|let's|let us|remember|review|upload|finalize|schedule|test|fix|share|check|send|complete|update)\b/i;
   const items: string[] = [];
   for (const raw of texts) {
-    // Strip URLs before sentence splitting so domains like app.asana.com aren't split on '.'
-    const cleaned = stripCodeFences(raw).replace(/https?:\/\/[^\s]+/gi, '').replace(/\s+/g, ' ').trim();
-    const sentences = cleaned.split(/(?:[.!?](?:\s|$)|\n)+/).map((s) => s.trim()).filter(Boolean);
-    for (const s of sentences) {
-      if (actionKeywords.test(s) && s.length > 12) {
-        items.push(s.charAt(0).toUpperCase() + s.slice(1));
+    const lines = stripCodeFences(raw).split(/\r?\n/);
+    for (const line of lines) {
+      const noUrl = line.replace(/https?:\/\/[^\s]+/gi, '').replace(/\s+/g, ' ').trim();
+      const parts = noUrl.split(/[.!?](?:\s|$)/).map((s) => s.trim()).filter(Boolean);
+      for (const s of parts) {
+        if (actionKeywords.test(s) && s.length > 10 && !/^\d+:\s*#\d+/.test(s)) {
+          const clean = s.replace(/^<<\s*/, '').trim();
+          const short = clean.length > 110 ? `${clean.slice(0, 107)}...` : clean;
+          items.push(short.charAt(0).toUpperCase() + short.slice(1));
+        }
       }
     }
   }
@@ -313,12 +317,20 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
   const participants = Array.from(new Set(ordered.map((r) => r.sender_name)));
   const texts = ordered.map((r) => r.content).filter(Boolean);
   const actionItems = extractActionItems(texts);
-  const keyPoints = ordered
-    .slice(-5)
-    .map((r) => {
-      const clean = stripCodeFences(r.content).replace(/\s+/g, ' ').trim();
-      return `• ${r.sender_name}: ${clean.slice(0, 110)}${clean.length > 110 ? '...' : ''}`;
-    });
+  const meaningfulMsgs = ordered.filter((r) => {
+    const clean = stripCodeFences(r.content).replace(/https?:\/\/[^\s]+/gi, '').trim();
+    return clean.length >= 12;
+  });
+  const keyPointsSource = meaningfulMsgs.length > 0 ? meaningfulMsgs : ordered;
+  const keyPoints = Array.from(
+    new Set(
+      keyPointsSource.slice(-5).map((r) => {
+        const clean = stripCodeFences(r.content).replace(/https?:\/\/[^\s]+/gi, '').replace(/\s+/g, ' ').trim();
+        const textPart = clean || r.content.trim();
+        return `• ${r.sender_name}: ${textPart.slice(0, 100)}${textPart.length > 100 ? '...' : ''}`;
+      })
+    )
+  );
 
   // Extract URLs / Links
   const links: Array<{ url: string; sender: string; context: string }> = [];
@@ -336,15 +348,22 @@ router.post('/summarize', async (req: AuthenticatedRequest, res) => {
     }
   }
 
-  // Extract DD Tickets, Bugs, & Feedback
-  const ticketsAndFeedback: Array<{ sender: string; text: string; tag: string }> = [];
+  // Extract DD Tickets, Bugs, & Feedback (including clickable URLs!)
+  const ticketsAndFeedback: Array<{ sender: string; text: string; tag: string; urls: string[] }> = [];
   const ticketRegex = /\b([A-Z]{2,6}-\d+|#\d{2,6}|ticket|dd\s*ticket|jira|bug|issue|feedback|blocker|error|fix)\b/i;
   for (const r of ordered) {
     const m = r.content.match(ticketRegex);
     if (m) {
       const rawTag = m[1].toUpperCase();
       const tag = /^[A-Z]{2,6}-\d+$/.test(rawTag) || rawTag.startsWith('#') ? rawTag : /feedback/i.test(rawTag) ? 'Feedback' : 'Ticket / Issue';
-      ticketsAndFeedback.push({ sender: r.sender_name, text: r.content.slice(0, 160), tag });
+      const urls = Array.from(new Set(r.content.match(urlRegex) || []));
+      const cleanText = stripCodeFences(r.content).replace(/https?:\/\/[^\s]+/gi, '').replace(/\s+/g, ' ').trim();
+      ticketsAndFeedback.push({
+        sender: r.sender_name,
+        text: (cleanText || r.content).slice(0, 180),
+        tag,
+        urls,
+      });
     }
   }
 

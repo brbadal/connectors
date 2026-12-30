@@ -234,7 +234,7 @@ export const api = {
       summary: string;
       actionItems: string[];
       links?: Array<{ url: string; sender: string; context: string }>;
-      ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string }>;
+      ticketsAndFeedback?: Array<{ sender: string; text: string; tag: string; urls?: string[] }>;
       notes?: Array<{ sender: string; text: string }>;
       docs?: Array<{ name: string; url: string; downloadUrl?: string; senderName?: string; createdAt?: string }>;
       participants: string[];

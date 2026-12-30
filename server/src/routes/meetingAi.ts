@@ -61,23 +61,59 @@ router.get('/history/:id/recording/stream', async (req, res) => {
     res.status(404).json({ error: 'Recording not available' });
     return;
   }
-  const fullPath = path.resolve(recordingsDir, path.basename(fileName));
-  if (!fullPath.startsWith(path.resolve(recordingsDir)) || !fs.existsSync(fullPath)) {
-    res.status(404).json({ error: 'Recording file not found' });
-    return;
-  }
 
-  const stat = fs.statSync(fullPath);
-  const fileSize = stat.size;
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   const mime = String(rec.recording_mime || 'video/webm');
-  const ext = path.extname(fullPath) || '.webm';
   const safeTitle = String(rec.title || 'meeting').replace(/[^a-z0-9-_]+/gi, '_');
-
+  const ext = path.extname(fileName) || (mime.includes('mp4') ? '.mp4' : '.webm');
   if (req.query.download === '1') {
     res.setHeader('Content-Disposition', `attachment; filename="${safeTitle}_recording${ext}"`);
   }
   res.setHeader('Accept-Ranges', 'bytes');
 
+  const fullPath = path.resolve(recordingsDir, path.basename(fileName));
+  const hasDiskFile = fullPath.startsWith(path.resolve(recordingsDir)) && fs.existsSync(fullPath);
+
+  if (hasDiskFile) {
+    const stat = fs.statSync(fullPath);
+    const fileSize = stat.size;
+    const range = req.headers.range;
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      if (Number.isNaN(start) || start >= fileSize || end >= fileSize) {
+        res.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
+      const chunkSize = end - start + 1;
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+        'Content-Length': chunkSize,
+        'Content-Type': mime,
+      });
+      fs.createReadStream(fullPath, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Content-Length': fileSize,
+        'Content-Type': mime,
+      });
+      fs.createReadStream(fullPath).pipe(res);
+    }
+    return;
+  }
+
+  // Fallback to persistent database recording storage (survives ephemeral server restarts)
+  const dbRec = await db.get<{ data_base64: string; mime_type: string }>(
+    'SELECT data_base64, mime_type FROM meeting_recordings WHERE meeting_record_id = ?',
+    id
+  );
+  if (!dbRec?.data_base64) {
+    res.status(404).json({ error: 'Recording file not found' });
+    return;
+  }
+  const buf = Buffer.from(dbRec.data_base64, 'base64');
+  const fileSize = buf.length;
   const range = req.headers.range;
   if (range) {
     const parts = range.replace(/bytes=/, '').split('-');
@@ -91,15 +127,15 @@ router.get('/history/:id/recording/stream', async (req, res) => {
     res.writeHead(206, {
       'Content-Range': `bytes ${start}-${end}/${fileSize}`,
       'Content-Length': chunkSize,
-      'Content-Type': mime,
+      'Content-Type': dbRec.mime_type || mime,
     });
-    fs.createReadStream(fullPath, { start, end }).pipe(res);
+    res.end(buf.subarray(start, end + 1));
   } else {
     res.writeHead(200, {
       'Content-Length': fileSize,
-      'Content-Type': mime,
+      'Content-Type': dbRec.mime_type || mime,
     });
-    fs.createReadStream(fullPath).pipe(res);
+    res.end(buf);
   }
 });
 
@@ -639,12 +675,30 @@ router.post(
     }
 
     const now = new Date().toISOString();
+    const mime = req.file.mimetype || 'video/webm';
+    try {
+      const fileBuf = fs.readFileSync(req.file.path);
+      const b64 = fileBuf.toString('base64');
+      await db.run('DELETE FROM meeting_recordings WHERE meeting_record_id = ?', id);
+      await db.run(
+        `INSERT INTO meeting_recordings (meeting_record_id, mime_type, size, data_base64, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        id,
+        mime,
+        req.file.size,
+        b64,
+        now
+      );
+    } catch {
+      // keep disk recording even if DB persistence fails for very large files
+    }
+
     await db.run(
       `UPDATE meeting_records SET
         recording_url = ?, recording_mime = ?, recording_size = ?, recording_status = 'ready', updated_at = ?
        WHERE id = ?`,
       req.file.filename,
-      req.file.mimetype || 'video/webm',
+      mime,
       req.file.size,
       now,
       id
@@ -889,7 +943,8 @@ router.post('/history/:id/retry-transcript', async (req: AuthenticatedRequest, r
         ? [{ start: 0, text: data.text }]
         : [];
 
-    await db.run('DELETE FROM meeting_transcripts WHERE meeting_record_id = ?', id);
+    await db.run('DELETE FROM meeting_recordings WHERE meeting_record_id = ?', id);
+  await db.run('DELETE FROM meeting_transcripts WHERE meeting_record_id = ?', id);
     const now = new Date().toISOString();
     for (let i = 0; i < segs.length; i++) {
       const s = segs[i];
@@ -1088,6 +1143,7 @@ router.delete('/history/:id', async (req: AuthenticatedRequest, res) => {
       } catch {}
     }
   }
+  await db.run('DELETE FROM meeting_recordings WHERE meeting_record_id = ?', id);
   await db.run('DELETE FROM meeting_transcripts WHERE meeting_record_id = ?', id);
   await db.run('DELETE FROM meeting_tasks WHERE meeting_record_id = ?', id);
   await db.run('DELETE FROM meeting_records WHERE id = ?', id);

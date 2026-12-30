@@ -682,6 +682,7 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                     <video
                       ref={videoRef}
                       src={streamUrl}
+                      crossOrigin="anonymous"
                       onTimeUpdate={handleTimeUpdate}
                       onLoadedMetadata={() => {
                         if (videoRef.current) {

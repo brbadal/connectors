@@ -347,6 +347,15 @@ export async function initSchema(): Promise<void> {
       created_at TEXT NOT NULL,
       FOREIGN KEY (meeting_record_id) REFERENCES meeting_records(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS meeting_recordings (
+      meeting_record_id TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL DEFAULT 'video/webm',
+      size BIGINT NOT NULL DEFAULT 0,
+      data_base64 TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (meeting_record_id) REFERENCES meeting_records(id) ON DELETE CASCADE
+    );
   `);
 
   const alterCols = [

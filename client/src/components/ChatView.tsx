@@ -2458,12 +2458,10 @@ export const ChatView: React.FC<Props> = ({
                           flexDirection: mine ? 'row-reverse' : 'row',
                           cursor: selectMode && mine && !msg.is_deleted ? 'pointer' : undefined,
                           background:
-                            highlightedMsgId === msg.id
-                              ? 'rgba(250, 204, 21, 0.22)'
-                              : selectedMsgIds.includes(msg.id)
+                            highlightedMsgId === msg.id || selectedMsgIds.includes(msg.id)
                               ? 'var(--brand-soft)'
                               : undefined,
-                          outline: highlightedMsgId === msg.id ? '2px solid #F59E0B' : undefined,
+                          outline: highlightedMsgId === msg.id ? '2px solid var(--brand-primary)' : undefined,
                           borderRadius: highlightedMsgId === msg.id ? 12 : undefined,
                           transition: 'background 0.3s ease',
                         }}

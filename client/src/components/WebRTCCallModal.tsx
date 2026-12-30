@@ -587,58 +587,117 @@ export const WebRTCCallModal: React.FC<Props> = ({
     let stopped = false;
     let recognition: any = null;
     let chunkTimer: number | null = null;
+    let restartTimer: number | null = null;
+    let watchdogTimer: number | null = null;
+    let latestInterim = '';
+    let lastActivityAt = Date.now();
 
     if (speechRecCtor) {
+      const scheduleRestart = (delayMs: number) => {
+        if (stopped) return;
+        if (restartTimer) window.clearTimeout(restartTimer);
+        restartTimer = window.setTimeout(() => {
+          restartTimer = null;
+          startRec();
+        }, delayMs);
+      };
+
       const startRec = () => {
         if (stopped) return;
         try {
-          recognition = new speechRecCtor();
-          recognition.continuous = true;
-          recognition.interimResults = true;
-          recognition.maxAlternatives = 3;
-          recognition.lang = transcriptionLanguage || 'en-US';
-          recognition.onstart = () => {
+          if (recognition) {
+            try {
+              recognition.onend = null;
+              recognition.onerror = null;
+              recognition.onresult = null;
+              recognition.abort();
+            } catch {}
+            recognition = null;
+          }
+          lastActivityAt = Date.now();
+          const rec = new speechRecCtor();
+          recognition = rec;
+          rec.continuous = true;
+          rec.interimResults = true;
+          rec.maxAlternatives = 3;
+          rec.lang = transcriptionLanguage || 'en-US';
+          rec.onstart = () => {
+            lastActivityAt = Date.now();
             setSpeechStatus('Listening to your microphone...');
           };
-          recognition.onresult = (ev: any) => {
+          rec.onaudiostart = () => {
+            lastActivityAt = Date.now();
+          };
+          rec.onsoundstart = () => {
+            lastActivityAt = Date.now();
+          };
+          rec.onspeechstart = () => {
+            lastActivityAt = Date.now();
+          };
+          rec.onresult = (ev: any) => {
+            lastActivityAt = Date.now();
             let liveInterim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
               const res = ev.results[i];
               const transcript = refineSpokenTranscript(res);
               if (!transcript) continue;
               if (res.isFinal) {
+                latestInterim = '';
                 setInterimText('');
                 emitAndAppendSegment(transcript);
               } else {
                 liveInterim += (liveInterim ? ' ' : '') + transcript;
               }
             }
+            latestInterim = liveInterim;
             setInterimText(liveInterim);
           };
-          recognition.onerror = (ev: any) => {
+          rec.onerror = (ev: any) => {
+            lastActivityAt = Date.now();
             const err = String(ev?.error || 'error');
             if (err === 'not-allowed' || err === 'service-not-allowed') {
               setSpeechStatus('Microphone / Speech permission blocked in browser.');
               stopped = true;
             } else if (err === 'network') {
-              setSpeechStatus('Speech service network error — check internet or use Chrome/Edge.');
+              setSpeechStatus('Speech service network error — reconnecting...');
             } else if (err === 'audio-capture') {
               setSpeechStatus('No working microphone detected for speech capture.');
             } else if (err !== 'no-speech' && err !== 'aborted') {
               setSpeechStatus(`Speech status: ${err}`);
             }
           };
-          recognition.onend = () => {
+          rec.onend = () => {
+            if (recognition === rec) recognition = null;
+            if (latestInterim.trim()) {
+              emitAndAppendSegment(latestInterim);
+              latestInterim = '';
+              setInterimText('');
+            }
             if (!stopped) {
-              window.setTimeout(startRec, 50);
+              scheduleRestart(180);
             }
           };
-          recognition.start();
+          rec.start();
         } catch {
-          // ignore duplicate start
+          recognition = null;
+          scheduleRestart(500);
         }
       };
       startRec();
+
+      // Watchdog: Chrome's continuous SpeechRecognition can silently stall after ~60s;
+      // if no audio/result/end event fires for 20s, recycle the recognizer automatically.
+      watchdogTimer = window.setInterval(() => {
+        if (stopped) return;
+        if (Date.now() - lastActivityAt > 20000) {
+          if (latestInterim.trim()) {
+            emitAndAppendSegment(latestInterim);
+            latestInterim = '';
+            setInterimText('');
+          }
+          startRec();
+        }
+      }, 10000);
     } else if (localStreamRef.current && localStreamRef.current.getAudioTracks().length > 0 && typeof MediaRecorder !== 'undefined') {
       // Chunked audio STT fallback
       setSpeechStatus('Using chunked audio transcription fallback...');
@@ -681,10 +740,16 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
     return () => {
       stopped = true;
-      try {
-        recognition?.stop();
-      } catch {}
+      if (restartTimer) window.clearTimeout(restartTimer);
+      if (watchdogTimer) window.clearInterval(watchdogTimer);
       if (chunkTimer) window.clearInterval(chunkTimer);
+      if (latestInterim.trim()) {
+        emitAndAppendSegment(latestInterim);
+        latestInterim = '';
+      }
+      try {
+        recognition?.abort();
+      } catch {}
     };
   }, [session.mode, session.callId, transcriptionEnabled, transcriptionPaused, hasConsented, micMuted, transcriptionLanguage]);
 

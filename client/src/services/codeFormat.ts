@@ -46,11 +46,11 @@ export function detectCodeLanguage(raw: string): string | null {
     return /:\s*(string|number|boolean|Record<|React\.FC)|interface\s+\w+/.test(text) ? 'typescript' : 'javascript';
   }
 
-  // Generic multi-line code heuristic (require actual code delimiters, never plain ticket lists/URLs)
+  // Generic multi-line code heuristic (require actual code blocks/semicolons, never plain notes or URL lists)
   if (
     isMultiLine &&
-    !(/^\s*\d+:\s*#\d+/m.test(text) && /https?:\/\//i.test(text)) &&
-    (/[{};]\s*$/m.test(text) || /^\s{2,}\S/m.test(text)) &&
+    !/https?:\/\//i.test(text) &&
+    (/[{}]\s*$/m.test(text) || (text.match(/;\s*$/gm) || []).length >= 2) &&
     /[=<>(){};:]/.test(text)
   ) {
     return 'code';

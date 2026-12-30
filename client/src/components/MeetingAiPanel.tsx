@@ -67,6 +67,11 @@ interface Props {
   startedByName?: string | null;
   hasConsented: boolean | null;
   speechSupported: boolean;
+  speechStatus?: string | null;
+  interimText?: string;
+  autoDownloadOnEnd?: boolean;
+  onToggleAutoDownload?: () => void;
+  onAddManualSegment?: (text: string) => void;
   onStartTranscription: () => void;
   onTogglePause: () => void;
   onStopTranscription: () => void;
@@ -89,6 +94,11 @@ export const MeetingAiPanel: React.FC<Props> = ({
   startedByName,
   hasConsented,
   speechSupported,
+  speechStatus,
+  interimText,
+  autoDownloadOnEnd = true,
+  onToggleAutoDownload,
+  onAddManualSegment,
   onStartTranscription,
   onTogglePause,
   onStopTranscription,
@@ -107,6 +117,7 @@ export const MeetingAiPanel: React.FC<Props> = ({
   const [editActionText, setEditActionText] = useState('');
   const [qaInput, setQaInput] = useState('');
   const [qaLoading, setQaLoading] = useState(false);
+  const [manualText, setManualText] = useState('');
   const [qaHistory, setQaHistory] = useState<
     Array<{ id: string; question: string; answer: string; citations: Array<{ id: string; speakerName: string; text: string; timestampMs: number }> }>
   >([]);
@@ -314,8 +325,17 @@ export const MeetingAiPanel: React.FC<Props> = ({
 
         {transcriptionEnabled && !speechSupported && (
           <div style={{ fontSize: 11, color: '#FBBF24' }}>
-            Browser Web Speech API unavailable — using chunked audio upload fallback if server STT is configured.
+            Browser Web Speech API unavailable (try Chrome/Edge) — you can still type notes below or use server STT.
           </div>
+        )}
+        {transcriptionEnabled && speechStatus && (
+          <div style={{ fontSize: 11, color: '#FBBF24' }}>{speechStatus}</div>
+        )}
+        {onToggleAutoDownload && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: '#CBD5E1', cursor: 'pointer' }}>
+            <input type="checkbox" checked={autoDownloadOnEnd} onChange={onToggleAutoDownload} />
+            Auto-download transcript (.txt) when call ends
+          </label>
         )}
       </div>
 
@@ -385,37 +405,79 @@ export const MeetingAiPanel: React.FC<Props> = ({
           </div>
 
           <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 2 }}>
-            {filteredSegments.length === 0 ? (
+            {filteredSegments.length === 0 && !interimText ? (
               <div style={{ color: '#94A3B8', fontSize: 12.5, textAlign: 'center', padding: '24px 8px' }}>
                 {transcriptionEnabled
                   ? 'Listening... Speak into your microphone to see live transcription.'
                   : 'Click "Start Live Transcription" above to capture speech with speaker names & timestamps.'}
               </div>
             ) : (
-              filteredSegments.map((s) => (
-                <div
-                  key={s.id}
-                  ref={(el) => {
-                    segRefs.current[s.id] = el;
-                  }}
-                  style={{
-                    padding: '7px 9px',
-                    borderRadius: 8,
-                    background: highlightedSegId === s.id ? 'rgba(43, 108, 176, 0.35)' : 'rgba(255,255,255,0.05)',
-                    border: highlightedSegId === s.id ? '1px solid #60A5FA' : '1px solid rgba(255,255,255,0.06)',
-                    fontSize: 12.5,
-                    lineHeight: 1.45,
-                  }}
-                >
-                  <div style={{ fontSize: 11, color: '#93C5FD', fontWeight: 700, marginBottom: 2 }}>
-                    {formatTime(s.timestampMs)} – {s.speakerName}
+              <>
+                {filteredSegments.map((s) => (
+                  <div
+                    key={s.id}
+                    ref={(el) => {
+                      segRefs.current[s.id] = el;
+                    }}
+                    style={{
+                      padding: '7px 9px',
+                      borderRadius: 8,
+                      background: highlightedSegId === s.id ? 'rgba(43, 108, 176, 0.35)' : 'rgba(255,255,255,0.05)',
+                      border: highlightedSegId === s.id ? '1px solid #60A5FA' : '1px solid rgba(255,255,255,0.06)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: '#93C5FD', fontWeight: 700, marginBottom: 2 }}>
+                      {formatTime(s.timestampMs)} – {s.speakerName}
+                    </div>
+                    <div style={{ color: '#F1F5F9', wordBreak: 'break-word' }}>{s.text}</div>
                   </div>
-                  <div style={{ color: '#F1F5F9', wordBreak: 'break-word' }}>{s.text}</div>
-                </div>
-              ))
+                ))}
+                {interimText && (
+                  <div
+                    style={{
+                      padding: '7px 9px',
+                      borderRadius: 8,
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      border: '1px dashed rgba(52, 211, 153, 0.45)',
+                      fontSize: 12.5,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: '#6EE7B7', fontWeight: 700, marginBottom: 2 }}>
+                      {currentUser.name} (listening...)
+                    </div>
+                    <div style={{ color: '#E2E8F0', fontStyle: 'italic' }}>{interimText}</div>
+                  </div>
+                )}
+              </>
             )}
             <div ref={transcriptEndRef} />
           </div>
+
+          {onAddManualSegment && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!manualText.trim()) return;
+                onAddManualSegment(manualText.trim());
+                setManualText('');
+              }}
+              style={{ display: 'flex', gap: 6 }}
+            >
+              <input
+                className="input"
+                placeholder="Add spoken note to transcript..."
+                value={manualText}
+                onChange={(e) => setManualText(e.target.value)}
+                style={{ background: '#1E293B', borderColor: '#334155', color: '#fff', fontSize: 12, padding: '5px 8px' }}
+              />
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!manualText.trim()}>
+                <Plus size={13} />
+              </button>
+            </form>
+          )}
         </div>
       )}
 

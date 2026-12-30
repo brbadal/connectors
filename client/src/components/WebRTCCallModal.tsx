@@ -84,6 +84,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [hasConsented, setHasConsented] = useState<boolean | null>(null);
   const [aiAnalysis, setAiAnalysis] = useState<MeetingAnalysisState | null>(null);
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
+  const [interimText, setInterimText] = useState('');
+  const [speechStatus, setSpeechStatus] = useState<string | null>(null);
+  const [autoDownloadOnEnd, setAutoDownloadOnEnd] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [expandedTileId, setExpandedTileId] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
@@ -527,7 +530,14 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
   useEffect(() => {
     const isRoomLive = session.mode === 'active' || session.mode === 'meeting';
-    if (!isRoomLive || !transcriptionEnabled || transcriptionPaused || hasConsented !== true || micMuted) {
+    if (!isRoomLive || !transcriptionEnabled || transcriptionPaused || hasConsented !== true) {
+      setInterimText('');
+      setSpeechStatus(null);
+      return;
+    }
+    if (micMuted) {
+      setInterimText('');
+      setSpeechStatus('Your microphone is muted — unmute to transcribe your voice.');
       return;
     }
 
@@ -541,28 +551,45 @@ export const WebRTCCallModal: React.FC<Props> = ({
         try {
           recognition = new speechRecCtor();
           recognition.continuous = true;
-          recognition.interimResults = false;
+          recognition.interimResults = true;
           recognition.lang = transcriptionLanguage || 'en-US';
+          recognition.onstart = () => {
+            setSpeechStatus('Listening to your microphone...');
+          };
           recognition.onresult = (ev: any) => {
+            let liveInterim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
               const res = ev.results[i];
+              const transcript = String(res[0]?.transcript || '').trim();
+              if (!transcript) continue;
               if (res.isFinal) {
-                const spoken = String(res[0]?.transcript || '').trim();
-                if (spoken) {
-                  getSocket()?.emit('ai:transcript-segment', {
-                    id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                    callId: session.callId,
-                    meetingCode: session.meetingCode,
-                    text: spoken,
-                    language: transcriptionLanguage,
-                    timestampMs: Date.now(),
-                  });
-                }
+                setInterimText('');
+                getSocket()?.emit('ai:transcript-segment', {
+                  id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                  callId: session.callId,
+                  meetingCode: session.meetingCode,
+                  text: transcript,
+                  language: transcriptionLanguage,
+                  timestampMs: Date.now(),
+                });
+              } else {
+                liveInterim += (liveInterim ? ' ' : '') + transcript;
               }
             }
+            setInterimText(liveInterim);
           };
-          recognition.onerror = () => {
-            // Restart gracefully on transient speech/network errors
+          recognition.onerror = (ev: any) => {
+            const err = String(ev?.error || 'error');
+            if (err === 'not-allowed' || err === 'service-not-allowed') {
+              setSpeechStatus('Microphone / Speech permission blocked in browser.');
+              stopped = true;
+            } else if (err === 'network') {
+              setSpeechStatus('Speech service network error — check internet or use Chrome/Edge.');
+            } else if (err === 'audio-capture') {
+              setSpeechStatus('No working microphone detected for speech capture.');
+            } else if (err !== 'no-speech' && err !== 'aborted') {
+              setSpeechStatus(`Speech status: ${err}`);
+            }
           };
           recognition.onend = () => {
             if (!stopped) {
@@ -577,6 +604,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
       startRec();
     } else if (localStreamRef.current && localStreamRef.current.getAudioTracks().length > 0 && typeof MediaRecorder !== 'undefined') {
       // Chunked audio STT fallback
+      setSpeechStatus('Using chunked audio transcription fallback...');
       const audioStream = new MediaStream(localStreamRef.current.getAudioTracks());
       const captureChunk = () => {
         if (stopped) return;
@@ -626,6 +654,25 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const finalizeAiMeeting = async () => {
     if (finalizedRef.current || segmentsRef.current.length === 0) return;
     finalizedRef.current = true;
+
+    if (autoDownloadOnEnd) {
+      const txt = segmentsRef.current
+        .map(
+          (s) =>
+            `${new Date(s.timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${s.speakerName}: ${s.text}`
+        )
+        .join('\n');
+      const blob = new Blob([`Meeting: ${session.title}\n\n${txt}`], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${(session.title || 'meeting').replace(/[^a-z0-9-_]+/gi, '_')}_transcript.txt`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+
     const partIds = Array.from(new Set([currentUser.id, ...session.targetUserIds, ...Object.keys(remotePeers)]));
     const partObjs = partIds.map((id) => {
       const u = id === currentUser.id ? currentUser : allUsers.find((x) => x.id === id);
@@ -648,8 +695,8 @@ export const WebRTCCallModal: React.FC<Props> = ({
       .catch(() => {});
   };
 
-  const handleEndCall = () => {
-    void finalizeAiMeeting();
+  const handleEndCall = async () => {
+    await finalizeAiMeeting();
     const roomCode = session.meetingCode || session.callId;
     getSocket()?.emit('meeting:leave', { meetingCode: roomCode });
     if (!session.meetingCode) {
@@ -1356,6 +1403,20 @@ export const WebRTCCallModal: React.FC<Props> = ({
                   startedByName={transcriptionBy}
                   hasConsented={hasConsented}
                   speechSupported={speechSupported}
+                  speechStatus={speechStatus}
+                  interimText={interimText}
+                  autoDownloadOnEnd={autoDownloadOnEnd}
+                  onToggleAutoDownload={() => setAutoDownloadOnEnd((v) => !v)}
+                  onAddManualSegment={(txt) => {
+                    getSocket()?.emit('ai:transcript-segment', {
+                      id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                      callId: session.callId,
+                      meetingCode: session.meetingCode,
+                      text: txt,
+                      language: transcriptionLanguage,
+                      timestampMs: Date.now(),
+                    });
+                  }}
                   onStartTranscription={startLiveTranscription}
                   onTogglePause={toggleTranscriptionPause}
                   onStopTranscription={stopLiveTranscription}

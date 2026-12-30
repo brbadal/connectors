@@ -328,7 +328,7 @@ export async function initSchema(): Promise<void> {
       speaker_name TEXT NOT NULL,
       text_encrypted TEXT NOT NULL,
       language TEXT NOT NULL DEFAULT 'en-US',
-      timestamp_ms INTEGER NOT NULL,
+      timestamp_ms BIGINT NOT NULL,
       created_at TEXT NOT NULL,
       FOREIGN KEY (meeting_record_id) REFERENCES meeting_records(id) ON DELETE CASCADE
     );
@@ -365,6 +365,7 @@ export async function initSchema(): Promise<void> {
     "ALTER TABLE meeting_records ADD COLUMN transcript_edited INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE meeting_transcripts ADD COLUMN is_edited INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE meeting_transcripts ADD COLUMN original_text_encrypted TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE meeting_transcripts ALTER COLUMN timestamp_ms TYPE BIGINT",
   ];
   for (const stmt of alterCols) {
     try {

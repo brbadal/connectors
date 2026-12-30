@@ -2714,6 +2714,9 @@ export const ChatView: React.FC<Props> = ({
                           <div
                             className="card"
                             style={{
+                              maxWidth: '100%',
+                              minWidth: 0,
+                              boxSizing: 'border-box',
                               padding: isEditingThis ? '10px 12px' : '10px 14px',
                               background: isEditingThis
                                 ? 'var(--bg-surface)'

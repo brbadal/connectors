@@ -2825,8 +2825,10 @@ export const ChatView: React.FC<Props> = ({
                                     <a
                                       key={att.id || idx}
                                       href={resolveApiUrl(att.downloadUrl || att.url)}
-                                      target="_blank"
-                                      rel="noreferrer"
+                                      onClick={(e) => {
+                                        e.preventDefault();
+                                        downloadAllAttachments([att]);
+                                      }}
                                       style={{
                                         display: 'flex',
                                         alignItems: 'center',
@@ -4355,6 +4357,38 @@ export const ChatView: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+            {aiSummary && (
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 6,
+                  flexWrap: 'wrap',
+                  padding: '10px 20px',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
+                  flexShrink: 0,
+                }}
+              >
+                {(
+                  [
+                    ['all', 'All'],
+                    ['tickets', `Tickets & Feedback (${aiSummary.ticketsAndFeedback?.length || 0})`],
+                    ['links', `Links (${aiSummary.links?.length || 0})`],
+                    ['docs', `Docs (${aiSummary.docs?.length || 0})`],
+                    ['notes', `Notes (${aiSummary.notes?.length || 0})`],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`btn btn-sm ${aiTab === k ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => setAiTab(k)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="modal-body" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, fontSize: 13.5 }}>
               {!aiSummary ? (
                 <div style={{ color: 'var(--text-muted)', padding: '24px 0', textAlign: 'center' }}>
@@ -4362,26 +4396,6 @@ export const ChatView: React.FC<Props> = ({
                 </div>
               ) : (
                 <>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {(
-                      [
-                        ['all', 'All'],
-                        ['tickets', `Tickets & Feedback (${aiSummary.ticketsAndFeedback?.length || 0})`],
-                        ['links', `Links (${aiSummary.links?.length || 0})`],
-                        ['docs', `Docs (${aiSummary.docs?.length || 0})`],
-                        ['notes', `Notes (${aiSummary.notes?.length || 0})`],
-                      ] as const
-                    ).map(([k, label]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        className={`btn btn-sm ${aiTab === k ? 'btn-primary' : 'btn-secondary'}`}
-                        onClick={() => setAiTab(k)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
 
                   {aiTab === 'all' && (
                     <>
@@ -4505,13 +4519,17 @@ export const ChatView: React.FC<Props> = ({
                       ) : (
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
                           {aiSummary.docs.map((d, i) => (
-                            <a
+                            <button
                               key={i}
-                              href={resolveApiUrl(d.downloadUrl || d.url)}
-                              target="_blank"
-                              rel="noreferrer"
+                              type="button"
+                              onClick={() =>
+                                downloadAllAttachments([
+                                  { id: `doc-${i}`, name: d.name, mimeType: '', size: 0, url: d.url, downloadUrl: d.downloadUrl },
+                                ])
+                              }
                               className="card"
-                              style={{ padding: 11, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textDecoration: 'none', color: 'var(--text-primary)' }}
+                              style={{ padding: 11, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, textAlign: 'left', color: 'var(--text-primary)', cursor: 'pointer' }}
+                              title={`Download ${d.name}`}
                             >
                               <div style={{ minWidth: 0 }}>
                                 <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.name}</div>
@@ -4521,7 +4539,7 @@ export const ChatView: React.FC<Props> = ({
                                 </div>
                               </div>
                               <Download size={15} color="var(--brand-primary)" style={{ flexShrink: 0 }} />
-                            </a>
+                            </button>
                           ))}
                         </div>
                       )}

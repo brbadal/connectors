@@ -375,7 +375,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
       };
 
       const onTranscriptSegment = (seg: TranscriptSegment) => {
-        setTranscriptSegments((prev) => (prev.some((x) => x.id === seg.id) ? prev : [...prev, seg]));
+        setTranscriptSegments((prev) =>
+          prev.some((x) => x.id === seg.id) ? prev.map((x) => (x.id === seg.id ? seg : x)) : [...prev, seg]
+        );
       };
 
       const onEnded = () => {
@@ -557,13 +559,29 @@ export const WebRTCCallModal: React.FC<Props> = ({
       : null;
   const speechSupported = Boolean(speechRecCtor);
 
+  const formatTranscriptSentence = (raw: string): string => {
+    let text = raw.replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    // Collapse immediate word-level echo/stutter duplicates (e.g., "hello hello" -> "hello")
+    text = text.replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1');
+    // Capitalize standalone "i" and first character
+    text = text.replace(/\bi\b/g, 'I');
+    text = text.charAt(0).toUpperCase() + text.slice(1);
+    // Add smart ending punctuation for multi-word sentences lacking punctuation
+    if (!/[.!?]$/.test(text) && text.split(' ').length >= 3) {
+      const isQuestion = /^(who|what|where|when|why|how|can|could|would|will|is|are|do|did|should|have|has)\b/i.test(text);
+      text += isQuestion ? '?' : '.';
+    }
+    return text;
+  };
+
   const refineSpokenTranscript = (res: any): string => {
     const alts: string[] = [];
     for (let k = 0; k < Math.min(res.length || 0, 3); k++) {
       const t = String(res[k]?.transcript || '').trim();
       if (t) alts.push(t);
     }
-    const domainTerms = /\b(wordpress|woocommerce|elementor|yoast|github|vercel|render|asana|jira|figma|webrtc|connectors|typescript|javascript)\b/i;
+    const domainTerms = /\b(wordpress|woocommerce|elementor|yoast|github|vercel|render|asana|jira|figma|webrtc|connectors|typescript|javascript|react|postgresql|neon)\b/i;
     let best = alts.find((a) => domainTerms.test(a)) || alts[0] || '';
     const phoneticFixes: Array<[RegExp, string]> = [
       [/\b(world\s*place|word\s*place|word\s*press|ward\s*press)\b/gi, 'WordPress'],
@@ -573,11 +591,13 @@ export const WebRTCCallModal: React.FC<Props> = ({
       [/\b(web\s*rtc)\b/gi, 'WebRTC'],
       [/\b(type\s*script)\b/gi, 'TypeScript'],
       [/\b(java\s*script)\b/gi, 'JavaScript'],
+      [/\b(post\s*gre\s*sql|postgres\s*sql)\b/gi, 'PostgreSQL'],
+      [/\b(ver\s*cel)\b/gi, 'Vercel'],
     ];
     for (const [pat, rep] of phoneticFixes) {
       best = best.replace(pat, rep);
     }
-    return best.trim();
+    return formatTranscriptSentence(best);
   };
 
   useEffect(() => {
@@ -763,17 +783,46 @@ export const WebRTCCallModal: React.FC<Props> = ({
   }, [session.mode, session.callId, transcriptionEnabled, transcriptionPaused, hasConsented, micMuted, transcriptionLanguage]);
 
   const emitAndAppendSegment = (rawText: string) => {
-    const clean = rawText.trim();
+    const clean = formatTranscriptSentence(rawText);
     if (!clean) return;
-    const seg: TranscriptSegment = {
-      id: `seg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      speakerId: currentUser.id,
-      speakerName: currentUser.name,
-      text: clean,
-      language: transcriptionLanguage,
-      timestampMs: Date.now(),
-    };
-    setTranscriptSegments((prev) => (prev.some((x) => x.id === seg.id) ? prev : [...prev, seg]));
+    const nowMs = Date.now();
+    const prevList = segmentsRef.current;
+    const lastSeg = prevList[prevList.length - 1];
+
+    // Skip duplicate echo from same speaker within 6 seconds
+    if (
+      lastSeg &&
+      lastSeg.speakerId === currentUser.id &&
+      nowMs - lastSeg.timestampMs < 6000 &&
+      lastSeg.text.toLowerCase().replace(/[.!?]+$/, '') === clean.toLowerCase().replace(/[.!?]+$/, '')
+    ) {
+      return;
+    }
+
+    // Merge short consecutive utterances from the same speaker within 5 seconds for cleaner readability
+    const canMerge =
+      lastSeg &&
+      lastSeg.speakerId === currentUser.id &&
+      nowMs - lastSeg.timestampMs < 5000 &&
+      lastSeg.text.length + clean.length < 160;
+
+    const seg: TranscriptSegment = canMerge
+      ? {
+          ...lastSeg,
+          text: formatTranscriptSentence(`${lastSeg.text.replace(/[.!?]+$/, '')} ${clean.charAt(0).toLowerCase() + clean.slice(1)}`),
+        }
+      : {
+          id: `seg-${nowMs}-${Math.random().toString(36).slice(2, 6)}`,
+          speakerId: currentUser.id,
+          speakerName: currentUser.name,
+          text: clean,
+          language: transcriptionLanguage,
+          timestampMs: nowMs,
+        };
+
+    setTranscriptSegments((prev) =>
+      prev.some((x) => x.id === seg.id) ? prev.map((x) => (x.id === seg.id ? seg : x)) : [...prev, seg]
+    );
     getSocket()?.emit('ai:transcript-segment', {
       ...seg,
       callId: session.callId,

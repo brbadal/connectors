@@ -107,8 +107,6 @@ export const App: React.FC = () => {
     const urlConv = new URLSearchParams(window.location.search).get('conv');
     if (urlConv && cRes.conversations.some((c: Conversation) => c.id === urlConv)) {
       setActiveConvId(urlConv);
-    } else if (!activeConvId && cRes.conversations.length > 0) {
-      setActiveConvId(cRes.conversations[0].id);
     }
   };
 

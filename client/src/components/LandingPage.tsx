@@ -23,14 +23,14 @@ interface Props {
 }
 
 const MARQUEE_ITEMS = [
-  'HD WebRTC Video Calls',
-  'End-to-End Encrypted Chat',
-  'Live @Mentions & Highlighting',
-  'Multi-Image Copy & Paste',
-  'AI Meeting Summaries',
-  'Public & Private Channels',
-  'Find in Chat & Global Search',
-  'Desktop & Mobile Coming Soon',
+  'Live AI Speech-to-Text Transcription',
+  'AI Meeting Assistant & Ask AI Q&A',
+  'HD WebRTC Audio, Video & Screen Share',
+  'Group Catch-Up Summary (Docs, Links, Tickets)',
+  'End-to-End Encrypted DMs & Transcripts',
+  'Multi-File Drag & Drop + Media Gallery',
+  'Public & Private Team Channels',
+  'Searchable AI Meeting History',
 ];
 
 export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => {
@@ -299,18 +299,22 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
 
               <div
                 style={{
-                  background: 'rgba(255,255,255,0.06)',
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(52, 211, 153, 0.25)',
                   borderRadius: 10,
                   padding: '10px 14px',
-                  fontSize: 13,
+                  fontSize: 12.5,
                   color: '#E2E8F0',
                   display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
+                  flexDirection: 'column',
+                  gap: 5,
                 }}
               >
-                <span>✨ AI Notes: Action items extracted & shared to #general</span>
-                <span style={{ color: '#22D3EE', fontWeight: 700, fontSize: 12 }}>Live</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#6EE7B7', fontWeight: 700, fontSize: 11.5 }}>● Live Transcript &amp; AI Assistant</span>
+                  <span style={{ color: '#93C5FD', fontWeight: 700, fontSize: 11 }}>Ask AI Ready</span>
+                </div>
+                <div>“10:32 AM – Alex: Let’s finalize the WordPress launch checklist by Friday.”</div>
               </div>
             </div>
 
@@ -385,27 +389,37 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
           </p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20 }}>
           {[
             {
+              icon: Sparkles,
+              title: 'AI Meeting Assistant & Q&A',
+              desc: 'Live summaries, extracted action items, key decisions with timestamps, and Ask AI Q&A grounded in your actual meeting transcript.',
+            },
+            {
+              icon: Monitor,
+              title: 'Live Transcript & Call Recording',
+              desc: 'Real-time speaker-identified speech-to-text with multi-language support, participant consent, and companion audio/video/screen recording downloads.',
+            },
+            {
               icon: MessageSquare,
-              title: 'Rich Real-Time Chat',
-              desc: '1:1 & group chats with @mentions, inline editing, multi-image paste, voice notes, GIFs, and Find-in-chat.',
+              title: 'Rich Chat & Group Catch-Up',
+              desc: '1:1 E2EE DMs, group chats, @mentions, drag-drop upload progress bars, and Group Catch-Up Summary for docs, links, notes, and DD tickets.',
             },
             {
               icon: Video,
-              title: 'HD WebRTC Meetings',
-              desc: 'Instant audio/video calls, screen sharing, gallery & speaker views, live reactions, and local recording.',
+              title: 'HD WebRTC Calls & Screen Share',
+              desc: '1:1 and group audio/video calls, instant & scheduled meetings, call minimize bar, Rejoin, and live participant invites.',
             },
             {
               icon: Users,
-              title: 'Teams & Channels',
-              desc: 'Public & private channels, announcements, threaded replies, shared files, and role-based permissions.',
+              title: 'Teams, Channels & Media Gallery',
+              desc: 'Public & private channels, announcements, pinned links, full-screen Teams-style photo gallery with zoom and keyboard navigation.',
             },
             {
-              icon: Calendar,
-              title: 'Calendar & AI Notes',
-              desc: 'Daily, weekly & monthly calendar views, recurring meeting links, AI conversation summaries, and smart replies.',
+              icon: ShieldCheck,
+              title: 'Encrypted History & Privacy',
+              desc: 'AES-256-GCM encrypted meeting transcripts, searchable AI Meeting History, task tracking, exportable Markdown summaries, and retention controls.',
             },
           ].map((f) => (
             <div

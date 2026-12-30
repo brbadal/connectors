@@ -440,7 +440,7 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
   const isProcessingMode = !recordId && Boolean(processingState);
   const participantsList: ParticipantInfo[] = record?.participants || processingState?.participants || [];
   const hasRecording = Boolean(record?.recording_url && record?.recording_status === 'ready');
-  const isAudioOnly = record?.call_type === 'audio' || String(record?.recording_mime || '').startsWith('audio/');
+  const isAudioOnly = String(record?.recording_mime || '').startsWith('audio/');
   const streamUrl = record?.id && hasRecording ? api.getMeetingRecordingStreamUrl(record.id, false) : '';
 
   return (

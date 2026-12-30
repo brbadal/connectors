@@ -115,6 +115,14 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const finalizedRef = useRef(false);
   const segmentsRef = useRef<TranscriptSegment[]>([]);
   segmentsRef.current = transcriptSegments;
+  const remotePeersRef = useRef<Record<string, MediaStream>>({});
+  remotePeersRef.current = remotePeers;
+  const camOffRef = useRef(camOff);
+  camOffRef.current = camOff;
+  const screenSharingRef = useRef(screenSharing);
+  screenSharingRef.current = screenSharing;
+  const transcriptCanvasTimerRef = useRef<number | null>(null);
+  const transcriptVideoElsRef = useRef<Map<string, HTMLVideoElement>>(new Map());
 
   // When caller is on the outgoing ring screen and callee accepts, enter active room and queue WebRTC offer
   useEffect(() => {
@@ -422,6 +430,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   }, [session.mode, session.callId]);
 
   const cleanupMedia = () => {
+    stopTranscriptCanvas();
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
     localStreamRef.current = null;
     screenStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -772,19 +781,32 @@ export const WebRTCCallModal: React.FC<Props> = ({
     });
   };
 
+  const stopTranscriptCanvas = () => {
+    if (transcriptCanvasTimerRef.current) {
+      window.clearInterval(transcriptCanvasTimerRef.current);
+      transcriptCanvasTimerRef.current = null;
+    }
+    transcriptVideoElsRef.current.forEach((v) => {
+      try {
+        v.pause();
+        v.srcObject = null;
+      } catch {}
+    });
+    transcriptVideoElsRef.current.clear();
+  };
+
   const stopTranscriptRecorder = (): Promise<Blob | null> =>
     new Promise((resolve) => {
+      stopTranscriptCanvas();
       const mr = transcriptRecorderRef.current;
       if (!mr || mr.state === 'inactive') {
         resolve(transcriptRecordingBlobRef.current);
         return;
       }
       mr.onstop = () => {
-        const hasVideo = Boolean(
-          screenStreamRef.current?.getVideoTracks()[0] ||
-            localStreamRef.current?.getVideoTracks().find((t) => t.enabled)
-        );
-        const mime = hasVideo ? 'video/webm' : 'audio/webm';
+        const mime = mr.mimeType && mr.mimeType.includes('audio') && !mr.mimeType.includes('video')
+          ? 'audio/webm'
+          : 'video/webm';
         const blob = transcriptChunksRef.current.length > 0 ? new Blob(transcriptChunksRef.current, { type: mime }) : null;
         transcriptRecordingBlobRef.current = blob;
         if (blob) setHasTranscriptRecording(true);
@@ -952,17 +974,166 @@ export const WebRTCCallModal: React.FC<Props> = ({
 
   const buildTranscriptMediaStream = (): MediaStream | null => {
     const outTracks: MediaStreamTrack[] = [];
-    const screenVideo = screenStreamRef.current?.getVideoTracks()[0];
-    const localVideo = localStreamRef.current?.getVideoTracks().find((t) => t.enabled);
-    if (screenVideo) outTracks.push(screenVideo);
-    else if (localVideo) outTracks.push(localVideo);
+
+    // Composite call canvas (1280x720) so all joined participants (video feeds, avatar tiles, and screen share) appear in the recording
+    if (typeof document !== 'undefined') {
+      stopTranscriptCanvas();
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+
+      const getOrBindVideo = (key: string, stream: MediaStream | null): HTMLVideoElement | null => {
+        if (!stream || stream.getVideoTracks().length === 0) return null;
+        let v = transcriptVideoElsRef.current.get(key);
+        if (!v) {
+          v = document.createElement('video');
+          v.muted = true;
+          v.playsInline = true;
+          v.autoplay = true;
+          transcriptVideoElsRef.current.set(key, v);
+        }
+        if (v.srcObject !== stream) {
+          v.srcObject = stream;
+          void v.play().catch(() => {});
+        }
+        return v;
+      };
+
+      const drawTile = (
+        x: number,
+        y: number,
+        w: number,
+        h: number,
+        name: string,
+        color: string,
+        stream: MediaStream | null,
+        videoKey: string,
+        hideVideo: boolean
+      ) => {
+        if (!ctx) return;
+        ctx.save();
+        ctx.fillStyle = '#1E293B';
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, 14);
+        ctx.fill();
+        ctx.stroke();
+        ctx.clip();
+
+        const hasLiveVid =
+          !hideVideo &&
+          Boolean(stream?.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled));
+        const vidEl = hasLiveVid ? getOrBindVideo(videoKey, stream) : null;
+
+        if (vidEl && vidEl.readyState >= 2 && vidEl.videoWidth > 0) {
+          const scale = Math.max(w / vidEl.videoWidth, h / vidEl.videoHeight);
+          const dw = vidEl.videoWidth * scale;
+          const dh = vidEl.videoHeight * scale;
+          ctx.drawImage(vidEl, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+        } else {
+          // Avatar circle + initials
+          const r = Math.min(w, h) * 0.16;
+          const cx = x + w / 2;
+          const cy = y + h / 2 - 10;
+          ctx.fillStyle = color || '#2B6CB0';
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          const initials = name
+            .split(' ')
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((p) => p[0].toUpperCase())
+            .join('') || 'U';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `bold ${Math.max(18, Math.round(r * 0.72))}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(initials, cx, cy);
+        }
+
+        // Name badge
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.font = '600 16px sans-serif';
+        const labelW = Math.min(w - 24, ctx.measureText(name).width + 20);
+        ctx.beginPath();
+        ctx.roundRect(x + 12, y + h - 40, labelW, 28, 8);
+        ctx.fill();
+        ctx.fillStyle = '#F8FAFC';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(name, x + 22, y + h - 26, w - 40);
+        ctx.restore();
+      };
+
+      const renderFrame = () => {
+        if (!ctx) return;
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const peers = Object.entries(remotePeersRef.current);
+        const tiles: Array<{ id: string; name: string; color: string; stream: MediaStream | null; hideVideo: boolean }> = [
+          {
+            id: currentUser.id,
+            name: `${currentUser.name} (You)`,
+            color: currentUser.avatar_color || '#2B6CB0',
+            stream: localStreamRef.current,
+            hideVideo: camOffRef.current,
+          },
+          ...peers.map(([pid, pStream]) => {
+            const u = allUsers.find((x) => x.id === pid);
+            return {
+              id: pid,
+              name: u?.name || 'Participant',
+              color: u?.avatar_color || '#0D9488',
+              stream: pStream,
+              hideVideo: false,
+            };
+          }),
+        ];
+
+        const hasScreen = Boolean(screenSharingRef.current && screenStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live'));
+        const pad = 20;
+        if (hasScreen && screenStreamRef.current) {
+          const mainW = canvas.width - pad * 2;
+          const mainH = canvas.height - 170;
+          drawTile(pad, pad, mainW, mainH, `${currentUser.name} (Screen)`, '#2B6CB0', screenStreamRef.current, 'screen', false);
+          const stripY = pad + mainH + 14;
+          const thumbW = Math.min(220, Math.floor((mainW - (tiles.length - 1) * 12) / Math.max(1, tiles.length)));
+          tiles.forEach((t, idx) => {
+            drawTile(pad + idx * (thumbW + 12), stripY, thumbW, 118, t.name, t.color, t.stream, `p-${t.id}`, t.hideVideo);
+          });
+        } else {
+          const count = tiles.length;
+          const cols = count <= 1 ? 1 : count <= 4 ? 2 : 3;
+          const rows = Math.ceil(count / cols);
+          const cellW = Math.floor((canvas.width - pad * (cols + 1)) / cols);
+          const cellH = Math.floor((canvas.height - pad * (rows + 1)) / rows);
+          tiles.forEach((t, idx) => {
+            const col = idx % cols;
+            const row = Math.floor(idx / cols);
+            const x = pad + col * (cellW + pad);
+            const y = pad + row * (cellH + pad);
+            drawTile(x, y, cellW, cellH, t.name, t.color, t.stream, `p-${t.id}`, t.hideVideo);
+          });
+        }
+      };
+
+      renderFrame();
+      transcriptCanvasTimerRef.current = window.setInterval(renderFrame, 66);
+      const canvasStream = canvas.captureStream(15);
+      canvasStream.getVideoTracks().forEach((t) => outTracks.push(t));
+    }
 
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (AudioCtx) {
         const ctx = new AudioCtx();
         const dest = ctx.createMediaStreamDestination();
-        const allStreams = [localStreamRef.current, ...Object.values(remotePeers)].filter(Boolean) as MediaStream[];
+        const allStreams = [localStreamRef.current, ...Object.values(remotePeersRef.current)].filter(Boolean) as MediaStream[];
         let addedAudio = false;
         for (const s of allStreams) {
           if (s.getAudioTracks().length > 0) {

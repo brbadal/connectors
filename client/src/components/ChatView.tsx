@@ -821,8 +821,21 @@ export const ChatView: React.FC<Props> = ({
 
   const addedMeMsg =
     activeConv?.type === 'group'
-      ? messages.find((m) => m.type === 'system' && m.content.includes(`added ${currentUser.name} to the group`))
+      ? [...messages]
+          .reverse()
+          .find((m) => m.type === 'system' && m.content.includes(`added ${currentUser.name} to the group`))
       : undefined;
+
+  const removedMeMsg = addedMeMsg
+    ? [...messages]
+        .reverse()
+        .find(
+          (m) =>
+            m.type === 'system' &&
+            m.content.includes(`removed ${currentUser.name} from the group`) &&
+            new Date(m.created_at).getTime() <= new Date(addedMeMsg.created_at).getTime()
+        )
+    : undefined;
 
   const loadAiSummary = async (scopeOverride?: 'all' | 'before_join') => {
     if (!activeConvId) return;
@@ -831,10 +844,16 @@ export const ChatView: React.FC<Props> = ({
     setDrawer('ai');
     setAiSummary(null);
 
-    const cutoff = scope === 'before_join' && addedMeMsg ? new Date(addedMeMsg.created_at).getTime() : null;
-    const scopedMessages = cutoff
-      ? messages.filter((m) => new Date(m.created_at).getTime() <= cutoff)
-      : messages;
+    const endCutoff = scope === 'before_join' && addedMeMsg ? new Date(addedMeMsg.created_at).getTime() : null;
+    const startCutoff = scope === 'before_join' && removedMeMsg ? new Date(removedMeMsg.created_at).getTime() : null;
+    const inCatchUpWindow = (iso: string) => {
+      const ts = new Date(iso).getTime();
+      if (endCutoff !== null && ts > endCutoff) return false;
+      if (startCutoff !== null && ts < startCutoff) return false;
+      return true;
+    };
+
+    const scopedMessages = endCutoff !== null ? messages.filter((m) => inCatchUpWindow(m.created_at)) : messages;
 
     const readable = scopedMessages
       .filter((m) => !m.is_deleted && m.type !== 'system' && m.content)
@@ -852,10 +871,7 @@ export const ChatView: React.FC<Props> = ({
         text: m.content,
         createdAt: m.created_at,
       }));
-    const scopedDocs = (cutoff
-      ? sharedFilesInChat.filter((f) => new Date(f.createdAt).getTime() <= cutoff)
-      : sharedFilesInChat
-    ).map((f) => ({
+    const scopedDocs = (endCutoff !== null ? sharedFilesInChat.filter((f) => inCatchUpWindow(f.createdAt)) : sharedFilesInChat).map((f) => ({
       name: f.name,
       url: f.url,
       downloadUrl: f.downloadUrl,
@@ -4346,7 +4362,11 @@ export const ChatView: React.FC<Props> = ({
                     onClick={() => loadAiSummary(aiScope === 'before_join' ? 'all' : 'before_join')}
                     title="Switch between history before you joined and all messages"
                   >
-                    {aiScope === 'before_join' ? 'Showing: Before I joined' : 'Showing: All messages'}
+                    {aiScope === 'before_join'
+                      ? removedMeMsg
+                        ? 'Showing: While you were away'
+                        : 'Showing: Before I joined'
+                      : 'Showing: All messages'}
                   </button>
                 )}
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => loadAiSummary(aiScope)}>

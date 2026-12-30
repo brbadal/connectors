@@ -15,9 +15,15 @@ export function detectCodeLanguage(raw: string): string | null {
     }
   }
 
-  // HTML / XML
-  if (/^<!DOCTYPE\s+html/i.test(text) || /<\/[a-zA-Z][\w-]*>/.test(text) || /<[a-zA-Z][\w-]*(\s+[\w-]+(=["'][^"']*["'])?)*\s*\/?>/.test(text)) {
-    if (isMultiLine || /<\/[a-zA-Z]+>/.test(text)) return 'html';
+  // HTML / XML (require document/snippet structure, not prose mentioning <h1> or <button>)
+  const htmlTagLines = (text.match(/^\s*<[a-zA-Z/!]/gm) || []).length;
+  if (
+    /^<!DOCTYPE\s+html/i.test(text) ||
+    /^\s*<[a-zA-Z][\w-]*[\s\S]*<\/[a-zA-Z][\w-]*>\s*$/.test(text) ||
+    /^\s*<[a-zA-Z][\w-]*[^>]*\/>\s*$/.test(text) ||
+    (isMultiLine && htmlTagLines >= 2)
+  ) {
+    return 'html';
   }
 
   // SCSS / CSS

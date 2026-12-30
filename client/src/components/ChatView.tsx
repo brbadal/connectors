@@ -207,6 +207,7 @@ export const ChatView: React.FC<Props> = ({
   const [redoStack, setRedoStack] = useState<string[]>([]);
   const [showAiMenu, setShowAiMenu] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<'none' | 'pinned' | 'ai' | 'search'>('none');
   const [aiTab, setAiTab] = useState<'all' | 'tickets' | 'links' | 'docs' | 'notes'>('all');
   const [aiScope, setAiScope] = useState<'all' | 'before_join'>('all');
@@ -888,12 +889,20 @@ export const ChatView: React.FC<Props> = ({
     return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
+  const scrollToAndHighlightMessage = (messageId: string) => {
+    msgRefs.current[messageId]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMsgId(messageId);
+    window.setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
+    }, 2600);
+  };
+
   const jumpToSummaryMessage = (messageId?: string) => {
     if (!messageId) return;
     setDrawer('none');
     setHeaderTab('chat');
     requestAnimationFrame(() => {
-      msgRefs.current[messageId]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      scrollToAndHighlightMessage(messageId);
     });
   };
 
@@ -2166,7 +2175,7 @@ export const ChatView: React.FC<Props> = ({
               <div
                 onClick={() => {
                   const latestPin = pinnedMessages[pinnedMessages.length - 1];
-                  msgRefs.current[latestPin.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  scrollToAndHighlightMessage(latestPin.id);
                 }}
                 style={{
                   padding: '7px 20px',
@@ -2448,7 +2457,15 @@ export const ChatView: React.FC<Props> = ({
                         style={{
                           flexDirection: mine ? 'row-reverse' : 'row',
                           cursor: selectMode && mine && !msg.is_deleted ? 'pointer' : undefined,
-                          background: selectedMsgIds.includes(msg.id) ? 'var(--brand-soft)' : undefined,
+                          background:
+                            highlightedMsgId === msg.id
+                              ? 'rgba(250, 204, 21, 0.22)'
+                              : selectedMsgIds.includes(msg.id)
+                              ? 'var(--brand-soft)'
+                              : undefined,
+                          outline: highlightedMsgId === msg.id ? '2px solid #F59E0B' : undefined,
+                          borderRadius: highlightedMsgId === msg.id ? 12 : undefined,
+                          transition: 'background 0.3s ease',
                         }}
                       >
                         {selectMode && mine && !msg.is_deleted && (
@@ -4211,7 +4228,7 @@ export const ChatView: React.FC<Props> = ({
                             {searchResults.map((m) => (
                               <button
                                 key={m.id}
-                                onClick={() => msgRefs.current[m.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                                onClick={() => scrollToAndHighlightMessage(m.id)}
                                 style={{
                                   display: 'flex',
                                   alignItems: 'flex-start',
@@ -4263,7 +4280,7 @@ export const ChatView: React.FC<Props> = ({
                           <div
                             key={pm.id}
                             className="card"
-                            onClick={() => msgRefs.current[pm.id]?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                            onClick={() => scrollToAndHighlightMessage(pm.id)}
                             style={{
                               padding: 12,
                               fontSize: 13,

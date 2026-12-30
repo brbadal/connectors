@@ -33,6 +33,7 @@ import {
 } from './MeetingAiPanel';
 import { getSocket } from '../services/socket';
 import { api, getToken, resolveApiUrl } from '../services/api';
+import { fixWebmDuration } from '../utils/fixWebmDuration';
 import type { User } from '../types';
 
 export interface ActiveCallSession {
@@ -852,11 +853,13 @@ export const WebRTCCallModal: React.FC<Props> = ({
         resolve(transcriptRecordingBlobRef.current);
         return;
       }
-      mr.onstop = () => {
+      mr.onstop = async () => {
         const mime = mr.mimeType && mr.mimeType.includes('audio') && !mr.mimeType.includes('video')
           ? 'audio/webm'
           : 'video/webm';
-        const blob = transcriptChunksRef.current.length > 0 ? new Blob(transcriptChunksRef.current, { type: mime }) : null;
+        const rawBlob = transcriptChunksRef.current.length > 0 ? new Blob(transcriptChunksRef.current, { type: mime }) : null;
+        const durMs = Math.max(1000, Date.now() - new Date(callStartedAtRef.current).getTime());
+        const blob = rawBlob ? await fixWebmDuration(rawBlob, durMs) : null;
         transcriptRecordingBlobRef.current = blob;
         if (blob) setHasTranscriptRecording(true);
         transcriptRecorderRef.current = null;

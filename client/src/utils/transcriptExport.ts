@@ -1,3 +1,5 @@
+import { fixWebmDuration } from './fixWebmDuration';
+
 export interface ExportTranscriptMeta {
   title: string;
   startedAt: string;
@@ -690,8 +692,13 @@ export async function exportVideoWithTranscriptWebm(
     }
   };
 
+  let renderElapsedMs = Math.round(totalDur * 1000);
   await new Promise<void>((resolve) => {
-    recorder.onstop = () => resolve();
+    const t0 = performance.now();
+    recorder.onstop = () => {
+      renderElapsedMs = Math.max(renderElapsedMs, Math.round(performance.now() - t0));
+      resolve();
+    };
     video.onended = () => {
       cancelAnimationFrame(rafId);
       if (recorder.state === 'recording') recorder.stop();
@@ -709,5 +716,7 @@ export async function exportVideoWithTranscriptWebm(
     } catch {}
   }
   if (onProgress) onProgress(100);
-  triggerBlobDownload(new Blob(chunks, { type: 'video/webm' }), `${safeFileBase(meta.title)}_with_transcript.webm`);
+  const rawOut = new Blob(chunks, { type: 'video/webm' });
+  const fixedOut = await fixWebmDuration(rawOut, Math.round(totalDur * 1000));
+  triggerBlobDownload(fixedOut, `${safeFileBase(meta.title)}_with_transcript.webm`);
 }

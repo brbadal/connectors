@@ -234,6 +234,7 @@ export const ChatView: React.FC<Props> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const justSwitchedConvRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
@@ -384,7 +385,17 @@ export const ChatView: React.FC<Props> = ({
   }, [activeConvId, currentUser.id, e2eePrivateKey]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    justSwitchedConvRef.current = true;
+  }, [activeConvId]);
+
+  useEffect(() => {
+    if (messages.length === 0) return;
+    if (justSwitchedConvRef.current) {
+      bottomRef.current?.scrollIntoView({ behavior: 'auto' });
+      justSwitchedConvRef.current = false;
+    } else {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
   }, [messages.length]);
 
   const updateComposerText = (next: string) => {

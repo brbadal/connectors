@@ -91,7 +91,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
   const [interimText, setInterimText] = useState('');
   const [speechStatus, setSpeechStatus] = useState<string | null>(null);
-  const [autoDownloadOnEnd, setAutoDownloadOnEnd] = useState(true);
+  const [autoDownloadOnEnd, setAutoDownloadOnEnd] = useState(false);
   const [hasTranscriptRecording, setHasTranscriptRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [expandedTileId, setExpandedTileId] = useState<string | null>(null);
@@ -892,7 +892,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
         window.dispatchEvent(new CustomEvent('connectors:meeting-ready', { detail: { recordId: finalized.id } }));
       }
       window.dispatchEvent(new CustomEvent('connectors:meeting-finalized'));
-    } catch {
+    } catch (err: any) {
       window.dispatchEvent(
         new CustomEvent('connectors:meeting-processing', {
           detail: {
@@ -901,7 +901,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
             endedAt: endedAtIso,
             durationSeconds: elapsed,
             participants: partObjs,
-            error: 'Could not finalize meeting summary. Please check Meeting History.',
+            error: err?.message || 'Could not finalize meeting summary. Please check Meeting History.',
           },
         })
       );

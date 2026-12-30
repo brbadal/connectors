@@ -509,86 +509,98 @@ router.post('/finalize', async (req: AuthenticatedRequest, res) => {
     partList.map((p) => p.name)
   );
 
-  const recordingStatus = hasRecording ? 'processing' : 'none';
-  const transcriptStatus = segList.length > 0 ? 'ready' : 'none';
+  try {
+    const recordingStatus = hasRecording ? 'processing' : 'none';
+    const transcriptStatus = segList.length > 0 ? 'ready' : 'none';
 
-  // Reuse existing record for same roomId if already finalized by another participant
-  const existing = await db.get<{ id: string; host_id: string }>('SELECT id, host_id FROM meeting_records WHERE room_id = ?', rId);
-  const recordId = existing?.id || `mrec-${uuid().slice(0, 8)}`;
+    // Reuse existing record for same roomId if already finalized by another participant
+    const existing = await db.get<{
+      id: string;
+      host_id: string;
+      transcript_status?: string;
+      recording_status?: string;
+    }>('SELECT id, host_id, transcript_status, recording_status FROM meeting_records WHERE room_id = ?', rId);
+    const recordId = existing?.id || `mrec-${uuid().slice(0, 8)}`;
 
-  if (existing) {
-    await db.run(
-      `UPDATE meeting_records SET
-        ended_at = ?, duration_seconds = ?, overview = ?, discussion_points = ?,
-        decisions = ?, action_items = ?, pending_questions = ?, next_steps = ?,
-        transcript_status = CASE WHEN ? != 'none' THEN ? ELSE transcript_status END,
-        recording_status = CASE WHEN ? = 'processing' AND recording_status = 'none' THEN 'processing' ELSE recording_status END,
-        updated_at = ?
-       WHERE id = ?`,
-      endedAt || now,
-      durationSeconds || 0,
-      analyzed.overview,
-      JSON.stringify(analyzed.discussionPoints),
-      JSON.stringify(analyzed.decisions),
-      JSON.stringify(analyzed.actionItems),
-      JSON.stringify(analyzed.pendingQuestions),
-      JSON.stringify(analyzed.nextSteps),
-      transcriptStatus,
-      transcriptStatus,
-      recordingStatus,
-      now,
-      recordId
-    );
-  } else {
-    await db.run(
-      `INSERT INTO meeting_records
-       (id, room_id, meeting_code, title, call_type, is_group, host_id, participants, started_at, ended_at, duration_seconds,
-        overview, discussion_points, decisions, action_items, pending_questions, next_steps, retention_days, transcription_consent,
-        recording_status, transcript_status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      recordId,
-      rId,
-      meetingCode || '',
-      title || 'Connectors Meeting',
-      callType || 'audio',
-      isGroup ? 1 : 0,
-      req.userId!,
-      JSON.stringify(partList),
-      startedAt || now,
-      endedAt || now,
-      durationSeconds || 0,
-      analyzed.overview,
-      JSON.stringify(analyzed.discussionPoints),
-      JSON.stringify(analyzed.decisions),
-      JSON.stringify(analyzed.actionItems),
-      JSON.stringify(analyzed.pendingQuestions),
-      JSON.stringify(analyzed.nextSteps),
-      retentionDays || 90,
-      JSON.stringify(consentList || []),
-      recordingStatus,
-      transcriptStatus,
-      now,
-      now
-    );
+    if (existing) {
+      const nextTranscriptStatus = transcriptStatus !== 'none' ? transcriptStatus : String(existing.transcript_status || 'none');
+      const nextRecordingStatus =
+        recordingStatus === 'processing' && (!existing.recording_status || existing.recording_status === 'none')
+          ? 'processing'
+          : String(existing.recording_status || 'none');
 
-    for (const seg of segList) {
       await db.run(
-        `INSERT INTO meeting_transcripts (id, meeting_record_id, room_id, speaker_id, speaker_name, text_encrypted, language, timestamp_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        seg.id || `tr-${uuid().slice(0, 8)}`,
+        `UPDATE meeting_records SET
+          ended_at = ?, duration_seconds = ?, overview = ?, discussion_points = ?,
+          decisions = ?, action_items = ?, pending_questions = ?, next_steps = ?,
+          transcript_status = ?, recording_status = ?, updated_at = ?
+         WHERE id = ?`,
+        endedAt || now,
+        durationSeconds || 0,
+        analyzed.overview,
+        JSON.stringify(analyzed.discussionPoints),
+        JSON.stringify(analyzed.decisions),
+        JSON.stringify(analyzed.actionItems),
+        JSON.stringify(analyzed.pendingQuestions),
+        JSON.stringify(analyzed.nextSteps),
+        nextTranscriptStatus,
+        nextRecordingStatus,
+        now,
+        recordId
+      );
+    } else {
+      await db.run(
+        `INSERT INTO meeting_records
+         (id, room_id, meeting_code, title, call_type, is_group, host_id, participants, started_at, ended_at, duration_seconds,
+          overview, discussion_points, decisions, action_items, pending_questions, next_steps, retention_days, transcription_consent,
+          recording_status, transcript_status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         recordId,
         rId,
-        seg.speakerId || req.userId!,
-        seg.speakerName || 'Participant',
-        encryptTranscript(seg.text.trim()),
-        seg.language || 'en-US',
-        seg.timestampMs || Date.now(),
+        meetingCode || '',
+        title || 'Connectors Meeting',
+        callType || 'audio',
+        isGroup ? 1 : 0,
+        req.userId!,
+        JSON.stringify(partList),
+        startedAt || now,
+        endedAt || now,
+        durationSeconds || 0,
+        analyzed.overview,
+        JSON.stringify(analyzed.discussionPoints),
+        JSON.stringify(analyzed.decisions),
+        JSON.stringify(analyzed.actionItems),
+        JSON.stringify(analyzed.pendingQuestions),
+        JSON.stringify(analyzed.nextSteps),
+        retentionDays || 90,
+        JSON.stringify(consentList || []),
+        recordingStatus,
+        transcriptStatus,
+        now,
         now
       );
-    }
-  }
 
-  res.status(201).json({ id: recordId, recordingStatus, transcriptStatus, ...analyzed });
+      for (const seg of segList) {
+        await db.run(
+          `INSERT INTO meeting_transcripts (id, meeting_record_id, room_id, speaker_id, speaker_name, text_encrypted, language, timestamp_ms, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          seg.id || `tr-${uuid().slice(0, 8)}`,
+          recordId,
+          rId,
+          seg.speakerId || req.userId!,
+          seg.speakerName || 'Participant',
+          encryptTranscript(seg.text.trim()),
+          seg.language || 'en-US',
+          seg.timestampMs || Date.now(),
+          now
+        );
+      }
+    }
+
+    res.status(201).json({ id: recordId, recordingStatus, transcriptStatus, ...analyzed });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to finalize meeting' });
+  }
 });
 
 // Upload meeting recording file (audio/video) for an existing meeting record

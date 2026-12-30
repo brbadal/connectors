@@ -125,12 +125,23 @@ export const WebRTCCallModal: React.FC<Props> = ({
     };
   }, [session.mode, session.callId]);
 
-  // Elapsed timer when active
+  // Elapsed timer when active + leave call cleanly on tab close/refresh
   useEffect(() => {
     if (session.mode !== 'active' && session.mode !== 'meeting') return;
     const id = window.setInterval(() => setElapsed((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [session.mode]);
+    const onUnload = () => {
+      const roomCode = session.meetingCode || session.callId;
+      getSocket()?.emit('meeting:leave', { meetingCode: roomCode });
+      if (!session.meetingCode) {
+        getSocket()?.emit('call:end', { callId: session.callId });
+      }
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('beforeunload', onUnload);
+    };
+  }, [session.mode, session.callId, session.meetingCode]);
 
   // Close call modal immediately in ANY mode (outgoing, incoming, active) if remote cuts or rejects
   useEffect(() => {

@@ -699,30 +699,42 @@ export function setupSocket(io: Server): void {
       if (!room || room.size === 0) {
         await db.run("UPDATE users SET status = 'offline' WHERE id = ?", userId);
         io.emit('user:presence', { userId, status: 'offline' });
+      }
 
-        // Clean up any active calls this user was part of so Rejoin never gets stuck
-        const disconnectedUser = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
-        for (const [cid, info] of activeCalls.entries()) {
-          if (!info.joinedUserIds.has(userId)) continue;
-          info.joinedUserIds.delete(userId);
-          if (info.answered && info.joinedUserIds.size >= 2) {
-            io.to(`call:${cid}`).emit('call:participant-left', {
+      // Clean up any active calls where this user no longer has a socket in the call room
+      // (even if the user has another browser tab open!)
+      let disconnectedName: string | null = null;
+      for (const [cid, info] of activeCalls.entries()) {
+        if (!info.joinedUserIds.has(userId)) continue;
+        const callRoom = io.sockets.adapter.rooms.get(`call:${cid}`);
+        const stillInCall = Array.from(callRoom || []).some(
+          (sid) => (io.sockets.sockets.get(sid) as AuthedSocket | undefined)?.userId === userId
+        );
+        if (stillInCall) continue;
+
+        if (disconnectedName === null) {
+          const disconnectedUser = await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId);
+          disconnectedName = disconnectedUser?.name || 'Participant';
+        }
+
+        info.joinedUserIds.delete(userId);
+        if (info.answered && info.joinedUserIds.size >= 2) {
+          io.to(`call:${cid}`).emit('call:participant-left', {
+            callId: cid,
+            userId,
+            userName: disconnectedName,
+          });
+          broadcastCallActiveUpdate(io, info, true);
+        } else {
+          broadcastCallActiveUpdate(io, info, false);
+          for (const pid of info.participants) {
+            io.to(`user:${pid}`).emit('call:ended', {
               callId: cid,
-              userId,
-              userName: disconnectedUser?.name || 'Participant',
+              endedBy: userId,
+              endedByName: disconnectedName,
             });
-            broadcastCallActiveUpdate(io, info, true);
-          } else {
-            broadcastCallActiveUpdate(io, info, false);
-            for (const pid of info.participants) {
-              io.to(`user:${pid}`).emit('call:ended', {
-                callId: cid,
-                endedBy: userId,
-                endedByName: disconnectedUser?.name || 'User',
-              });
-            }
-            activeCalls.delete(cid);
           }
+          activeCalls.delete(cid);
         }
       }
     });

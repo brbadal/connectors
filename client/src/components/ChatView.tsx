@@ -1270,20 +1270,30 @@ export const ChatView: React.FC<Props> = ({
               );
             }
             if (part.startsWith('@')) {
-              return (
-                <span
-                  key={idx}
-                  style={{
-                    fontWeight: 700,
-                    color: mine ? '#3730A3' : 'var(--brand-primary)',
-                    background: mine ? '#FFFFFF' : 'var(--brand-soft)',
-                    padding: '1px 6px',
-                    borderRadius: 5,
-                  }}
-                >
-                  {part}
-                </span>
-              );
+              const mentionText = part.slice(1).trim().toLowerCase();
+              const isKnownMention =
+                mentionText === 'everyone' ||
+                allUsers.some((u) => {
+                  const n = u.name.trim().toLowerCase();
+                  return n === mentionText || n.split(/\s+/)[0] === mentionText;
+                });
+              if (isKnownMention) {
+                return (
+                  <span
+                    key={idx}
+                    style={{
+                      fontWeight: 700,
+                      color: mine ? '#3730A3' : 'var(--brand-primary)',
+                      background: mine ? '#FFFFFF' : 'var(--brand-soft)',
+                      padding: '1px 6px',
+                      borderRadius: 5,
+                    }}
+                  >
+                    {part}
+                  </span>
+                );
+              }
+              return <React.Fragment key={idx}>{part}</React.Fragment>;
             }
             return <React.Fragment key={idx}>{part}</React.Fragment>;
           })}

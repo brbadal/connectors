@@ -523,10 +523,12 @@ export async function exportVideoWithTranscriptWebm(
   });
 
   const canvas = document.createElement('canvas');
-  canvas.width = 1280;
-  canvas.height = 720;
+  canvas.width = 1920;
+  canvas.height = 1080;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D unavailable');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const startMs = new Date(meta.startedAt).getTime();
   const segs = segments.map((s) => ({
@@ -570,13 +572,13 @@ export async function exportVideoWithTranscriptWebm(
   }
 
   const chunks: Blob[] = [];
-  const preferredMime = ['video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus', 'video/webm'].find((m) =>
+  const preferredMime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((m) =>
     MediaRecorder.isTypeSupported(m)
   );
   const recorder = new MediaRecorder(outStream, {
     ...(preferredMime ? { mimeType: preferredMime } : {}),
     audioBitsPerSecond: 128000,
-    videoBitsPerSecond: 1500000,
+    videoBitsPerSecond: 4500000,
   });
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) chunks.push(e.data);
@@ -589,8 +591,8 @@ export async function exportVideoWithTranscriptWebm(
     const t = video.currentTime;
     if (onProgress) onProgress(Math.min(99, Math.round((t / totalDur) * 100)));
 
-    // Left 65% (832px): Video stage
-    const leftW = 832;
+    // Left 65% (1248px): Full HD Video stage
+    const leftW = 1248;
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(0, 0, leftW, canvas.height);
 
@@ -601,24 +603,24 @@ export async function exportVideoWithTranscriptWebm(
       ctx.drawImage(video, (leftW - dw) / 2, (canvas.height - dh) / 2, dw, dh);
     }
 
-    // Right 35% (448px): Synchronized Transcript panel matching Connectors UI
+    // Right 35% (672px): Crisp Full HD Synchronized Transcript panel
     const rightX = leftW;
     const rightW = canvas.width - leftW;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(rightX, 0, rightW, canvas.height);
     ctx.fillStyle = '#CBD5E1';
-    ctx.fillRect(rightX, 0, 1, canvas.height);
+    ctx.fillRect(rightX, 0, 2, canvas.height);
 
     // Transcript header
     ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(rightX + 1, 0, rightW - 1, 54);
+    ctx.fillRect(rightX + 2, 0, rightW - 2, 80);
     ctx.fillStyle = '#0F172A';
-    ctx.font = '700 16px sans-serif';
+    ctx.font = '700 24px sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`Transcript (${segs.length})`, rightX + 18, 27);
+    ctx.fillText(`Transcript (${segs.length})`, rightX + 26, 40);
     ctx.fillStyle = '#E2E8F0';
-    ctx.fillRect(rightX + 1, 54, rightW - 1, 1);
+    ctx.fillRect(rightX + 2, 80, rightW - 2, 2);
 
     // Find active segment
     let activeIdx = 0;
@@ -633,33 +635,33 @@ export async function exportVideoWithTranscriptWebm(
 
     // Render window of segments starting near activeIdx so active entry stays visible
     const startIdx = Math.max(0, activeIdx - 2);
-    let curY = 68;
-    for (let i = startIdx; i < segs.length && curY < canvas.height - 20; i++) {
+    let curY = 102;
+    for (let i = startIdx; i < segs.length && curY < canvas.height - 28; i++) {
       const s = segs[i];
       const isAct = i === activeIdx;
-      ctx.font = '400 14px sans-serif';
-      const lines = wrapLines(s.text, rightW - 60);
-      const cardH = 42 + lines.length * 20 + 12;
+      ctx.font = '400 21px sans-serif';
+      const lines = wrapLines(s.text, rightW - 90);
+      const cardH = 64 + lines.length * 30 + 18;
 
       ctx.save();
       ctx.fillStyle = isAct ? '#DBEAFE' : '#F1F5F9';
       ctx.strokeStyle = isAct ? '#60A5FA' : '#E2E8F0';
-      ctx.lineWidth = isAct ? 1.5 : 1;
+      ctx.lineWidth = isAct ? 2 : 1.5;
       ctx.beginPath();
-      ctx.roundRect(rightX + 14, curY, rightW - 28, cardH, 10);
+      ctx.roundRect(rightX + 22, curY, rightW - 44, cardH, 14);
       ctx.fill();
       ctx.stroke();
 
       // Left accent bar
       ctx.fillStyle = isAct ? '#2B6CB0' : '#94A3B8';
-      ctx.fillRect(rightX + 14, curY + 6, 4, cardH - 12);
+      ctx.fillRect(rightX + 22, curY + 10, 6, cardH - 20);
 
       // Speaker avatar circle + initials
-      const ax = rightX + 34;
-      const ay = curY + 21;
+      const ax = rightX + 52;
+      const ay = curY + 32;
       ctx.fillStyle = '#2B6CB0';
       ctx.beginPath();
-      ctx.arc(ax, ay, 11, 0, Math.PI * 2);
+      ctx.arc(ax, ay, 16, 0, Math.PI * 2);
       ctx.fill();
       const initials = s.speakerName
         .split(' ')
@@ -668,7 +670,7 @@ export async function exportVideoWithTranscriptWebm(
         .map((p) => p[0].toUpperCase())
         .join('') || 'U';
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 10px sans-serif';
+      ctx.font = '700 14px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(initials, ax, ay);
@@ -676,22 +678,22 @@ export async function exportVideoWithTranscriptWebm(
       // Speaker name & timestamp
       ctx.textAlign = 'left';
       ctx.fillStyle = '#1E40AF';
-      ctx.font = '700 12.5px sans-serif';
-      ctx.fillText(s.speakerName, rightX + 52, ay);
+      ctx.font = '700 18px sans-serif';
+      ctx.fillText(s.speakerName, rightX + 78, ay);
       const nameW = ctx.measureText(s.speakerName).width;
       ctx.fillStyle = '#64748B';
-      ctx.font = '500 11.5px sans-serif';
-      ctx.fillText(s.timeLabel, rightX + 60 + nameW, ay);
+      ctx.font = '500 17px sans-serif';
+      ctx.fillText(s.timeLabel, rightX + 90 + nameW, ay);
 
       // Spoken text
       ctx.fillStyle = '#0F172A';
-      ctx.font = '400 14px sans-serif';
+      ctx.font = '400 21px sans-serif';
       lines.forEach((ln, li) => {
-        ctx.fillText(ln, rightX + 26, curY + 46 + li * 20);
+        ctx.fillText(ln, rightX + 40, curY + 68 + li * 30);
       });
       ctx.restore();
 
-      curY += cardH + 10;
+      curY += cardH + 14;
     }
 
     if (!video.paused && !video.ended) {

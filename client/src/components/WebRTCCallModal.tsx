@@ -1250,7 +1250,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
         const mr = new MediaRecorder(recStream, {
           ...(preferredMime ? { mimeType: preferredMime } : {}),
           audioBitsPerSecond: 128000,
-          videoBitsPerSecond: 1200000,
+          videoBitsPerSecond: 2500000,
         });
         mr.ondataavailable = (e) => {
           if (e.data.size > 0) transcriptChunksRef.current.push(e.data);

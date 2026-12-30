@@ -563,9 +563,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
   const formatTranscriptSentence = (raw: string): string => {
     let text = raw.replace(/\s+/g, ' ').trim();
     if (!text) return '';
-    // Collapse immediate word-level echo/stutter duplicates (e.g., "hello hello" -> "hello")
-    text = text.replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1');
-    // Capitalize standalone "i" and first character
+    // Capitalize standalone "i" and first character (preserve intentional repeated words like "no no", "yes yes")
     text = text.replace(/\bi\b/g, 'I');
     text = text.charAt(0).toUpperCase() + text.slice(1);
     // Add smart ending punctuation for multi-word sentences lacking punctuation
@@ -576,14 +574,18 @@ export const WebRTCCallModal: React.FC<Props> = ({
     return text;
   };
 
-  const refineSpokenTranscript = (res: any): string => {
+  const refineSpokenTranscript = (res: any, isFinal = true): string => {
     const alts: string[] = [];
     for (let k = 0; k < Math.min(res.length || 0, 3); k++) {
       const t = String(res[k]?.transcript || '').trim();
       if (t) alts.push(t);
     }
+    const primary = alts[0] || '';
     const domainTerms = /\b(wordpress|woocommerce|elementor|yoast|github|vercel|render|asana|jira|figma|webrtc|connectors|typescript|javascript|react|postgresql|neon)\b/i;
-    let best = alts.find((a) => domainTerms.test(a)) || alts[0] || '';
+    const domainMatch = alts.find(
+      (a) => domainTerms.test(a) && a.split(/\s+/).length >= Math.max(1, primary.split(/\s+/).length - 1)
+    );
+    let best = domainMatch || primary;
     const phoneticFixes: Array<[RegExp, string]> = [
       [/\b(world\s*place|word\s*place|word\s*press|ward\s*press)\b/gi, 'WordPress'],
       [/\b(woo\s*commerce)\b/gi, 'WooCommerce'],
@@ -598,7 +600,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
     for (const [pat, rep] of phoneticFixes) {
       best = best.replace(pat, rep);
     }
-    return formatTranscriptSentence(best);
+    return isFinal ? formatTranscriptSentence(best) : best.replace(/\s+/g, ' ').trim();
   };
 
   useEffect(() => {
@@ -669,7 +671,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
             let liveInterim = '';
             for (let i = ev.resultIndex; i < ev.results.length; i++) {
               const res = ev.results[i];
-              const transcript = refineSpokenTranscript(res);
+              const transcript = refineSpokenTranscript(res, Boolean(res.isFinal));
               if (!transcript) continue;
               if (res.isFinal) {
                 latestInterim = '';
@@ -704,7 +706,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
               setInterimText('');
             }
             if (!stopped) {
-              scheduleRestart(180);
+              scheduleRestart(40);
             }
           };
           rec.start();

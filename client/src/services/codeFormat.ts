@@ -38,16 +38,21 @@ export function detectCodeLanguage(raw: string): string | null {
     return 'python';
   }
 
-  // TypeScript / JavaScript
+  // TypeScript / JavaScript (require word boundary + real JS/TS syntax so English words like "Bullet Proofing" never match)
   if (
-    /(const|let|var|function|import|export|interface|type)\s+\w+/.test(text) &&
-    (/[;{}()=>]/.test(text) || isMultiLine)
+    /\b(const|let|var|function|import|export|interface|type)\s+[a-zA-Z_$][\w$]*/.test(text) &&
+    (/[;{}()=>]/.test(text) || /^\s*(import|export|const|let|var|function|interface|type)\s+/m.test(text))
   ) {
     return /:\s*(string|number|boolean|Record<|React\.FC)|interface\s+\w+/.test(text) ? 'typescript' : 'javascript';
   }
 
-  // Generic multi-line code heuristic (braces + semicolons/indentation)
-  if (isMultiLine && (/[{};]\s*$/m.test(text) || /^\s{2,}\S/m.test(text)) && /[=<>(){};:]/.test(text)) {
+  // Generic multi-line code heuristic (require actual code delimiters, never plain ticket lists/URLs)
+  if (
+    isMultiLine &&
+    !(/^\s*\d+:\s*#\d+/m.test(text) && /https?:\/\//i.test(text)) &&
+    (/[{};]\s*$/m.test(text) || /^\s{2,}\S/m.test(text)) &&
+    /[=<>(){};:]/.test(text)
+  ) {
     return 'code';
   }
 

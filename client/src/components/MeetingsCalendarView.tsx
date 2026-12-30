@@ -143,7 +143,7 @@ export const MeetingsCalendarView: React.FC<Props> = ({ mode, currentUser, allUs
                         cursor: 'pointer',
                       }}
                     >
-                      {new Date(m.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} {m.title}
+                      {new Date(m.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })} {m.title}
                     </div>
                   ))}
                 </div>
@@ -164,7 +164,7 @@ export const MeetingsCalendarView: React.FC<Props> = ({ mode, currentUser, allUs
                   <div style={{ fontWeight: 700, fontSize: 15.5 }}>{m.title}</div>
                   <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
                     <Clock size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                    {new Date(m.start_time).toLocaleString()} {m.recurrence !== 'none' ? `• Repeats ${m.recurrence}` : ''}
+                    {new Date(m.start_time).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })} {m.recurrence !== 'none' ? `• Repeats ${m.recurrence}` : ''}
                   </div>
                 </div>
                 <span className="badge" style={{ background: m.status === 'active' ? 'var(--success)' : 'var(--brand-soft)', color: m.status === 'active' ? '#fff' : 'var(--brand-primary)' }}>
@@ -210,7 +210,7 @@ export const MeetingsCalendarView: React.FC<Props> = ({ mode, currentUser, allUs
               <div key={m.id} className="card" style={{ padding: 14 }}>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{m.title}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 6 }}>
-                  {new Date(m.start_time).toLocaleString()} • Host: {m.host?.name}
+                  {new Date(m.start_time).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })} • Host: {m.host?.name}
                 </div>
                 {m.notes && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{m.notes}</div>}
               </div>

@@ -804,7 +804,7 @@ export const WebRTCCallModal: React.FC<Props> = ({
       const txt = segmentsRef.current
         .map(
           (s) =>
-            `${new Date(s.timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${s.speakerName}: ${s.text}`
+            `${new Date(s.timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })} – ${s.speakerName}: ${s.text}`
         )
         .join('\n');
       const blob = new Blob([`Meeting: ${session.title}\n\n${txt}`], { type: 'text/plain;charset=utf-8' });

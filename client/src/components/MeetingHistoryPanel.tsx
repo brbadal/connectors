@@ -86,7 +86,7 @@ export const MeetingHistoryPanel: React.FC = () => {
     const { record, transcript } = detail;
     const md = [
       `# Meeting: ${record.title}`,
-      `Date: ${new Date(record.started_at).toLocaleString()} | Duration: ${formatDuration(record.duration_seconds)}`,
+      `Date: ${new Date(record.started_at).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })} | Duration: ${formatDuration(record.duration_seconds)}`,
       `Participants: ${record.participants.map((p) => p.name).join(', ')}`,
       '',
       '## Overview',
@@ -110,7 +110,7 @@ export const MeetingHistoryPanel: React.FC = () => {
       ...(record.next_steps.length ? record.next_steps.map((n) => `- ${n}`) : ['- None']),
       '',
       '## Transcript',
-      ...transcript.map((t) => `${new Date(t.timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – ${t.speakerName}: ${t.text}`),
+      ...transcript.map((t) => `${new Date(t.timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })} – ${t.speakerName}: ${t.text}`),
     ].join('\n');
 
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -224,7 +224,7 @@ export const MeetingHistoryPanel: React.FC = () => {
                 <h3>{detail?.record.title || 'Loading Meeting...'}</h3>
                 {detail && (
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {new Date(detail.record.started_at).toLocaleString()} • {formatDuration(detail.record.duration_seconds)} •{' '}
+                    {new Date(detail.record.started_at).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })} • {formatDuration(detail.record.duration_seconds)} •{' '}
                     {detail.record.participants.map((p) => p.name).join(', ')}
                   </div>
                 )}
@@ -487,7 +487,7 @@ export const MeetingHistoryPanel: React.FC = () => {
                         .map((t) => (
                           <div key={t.id} style={{ fontSize: 12.5, padding: '6px 8px', borderRadius: 6, background: 'var(--bg-subtle)' }}>
                             <strong style={{ color: 'var(--brand-primary)' }}>
-                              {new Date(t.timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {t.speakerName}:
+                              {new Date(t.timestampMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })} – {t.speakerName}:
                             </strong>{' '}
                             {t.text}
                           </div>

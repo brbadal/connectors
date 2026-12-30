@@ -112,7 +112,7 @@ export const ActivityView: React.FC<Props> = ({ notifications, onRefresh, onNavi
                 <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{n.body}</div>
               </div>
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
               </div>
             </button>
           ))

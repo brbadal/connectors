@@ -902,7 +902,7 @@ export const ChatView: React.FC<Props> = ({
 
   const formatSummaryTime = (iso?: string) => {
     if (!iso) return '';
-    return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
   };
 
   const scrollToAndHighlightMessage = (messageId: string) => {
@@ -1156,7 +1156,7 @@ export const ChatView: React.FC<Props> = ({
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const startOfMsgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const diffDays = Math.round((startOfToday - startOfMsgDay) / 86400000);
-    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const timeStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
 
     if (diffDays === 0) return `Today ${timeStr}`;
     if (diffDays === 1) return `Yesterday ${timeStr}`;
@@ -2422,7 +2422,7 @@ export const ChatView: React.FC<Props> = ({
                                   <SysIcon size={15} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
                                   <span>{msg.content}</span>
                                   <span style={{ color: 'var(--text-muted)', fontSize: 11.5 }}>
-                                    {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
                                   </span>
                                 </div>
                               );
@@ -2693,7 +2693,7 @@ export const ChatView: React.FC<Props> = ({
                                 {msg.sender.name}
                               </button>
                             )}
-                            <span>{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                            <span>{new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}</span>
                             {msg.is_pinned && (
                               <span
                                 style={{
@@ -4272,7 +4272,7 @@ export const ChatView: React.FC<Props> = ({
                                       {m.sender_id === currentUser.id ? 'You' : m.sender.name}
                                     </span>
                                     <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                                      {new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                                      {new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}
                                     </span>
                                   </div>
                                   <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.4 }}>
@@ -4704,6 +4704,7 @@ export const ChatView: React.FC<Props> = ({
                           day: 'numeric',
                           hour: '2-digit',
                           minute: '2-digit',
+                          hour12: true,
                         })}
                       </span>
                     </>

@@ -144,7 +144,7 @@ export const MeetingAiPanel: React.FC<Props> = ({
   }, [segments.length, tab, search]);
 
   const formatTime = (ms: number) =>
-    new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
 
   const filteredSegments = search.trim()
     ? segments.filter(

@@ -282,7 +282,7 @@ export const TeamsView: React.FC<Props> = ({ currentUser, allUsers }) => {
                               )}
                             </div>
                             <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                              {new Date(m.created_at).toLocaleString()}
+                              {new Date(m.created_at).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
                             </div>
                           </div>
                           {m.is_pinned && <Pin size={14} color="var(--brand-primary)" style={{ marginLeft: 'auto' }} />}

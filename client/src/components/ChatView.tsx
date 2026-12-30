@@ -153,7 +153,7 @@ export const ChatView: React.FC<Props> = ({
   const [chatPaneWidth, setChatPaneWidth] = useState<number>(() => {
     try {
       const saved = Number(localStorage.getItem('connectors_chat_pane_width'));
-      return saved >= 240 && saved <= 520 ? saved : 310;
+      return saved >= 240 && saved <= 380 ? saved : 310;
     } catch {
       return 310;
     }
@@ -1612,11 +1612,11 @@ export const ChatView: React.FC<Props> = ({
             const startWidth = chatPaneWidth;
             setResizingPane(true);
             const onMove = (moveEvent: MouseEvent) => {
-              const next = Math.min(520, Math.max(240, startWidth + (moveEvent.clientX - startX)));
+              const next = Math.min(380, Math.max(240, startWidth + (moveEvent.clientX - startX)));
               setChatPaneWidth(next);
             };
             const onUp = (upEvent: MouseEvent) => {
-              const finalW = Math.min(520, Math.max(240, startWidth + (upEvent.clientX - startX)));
+              const finalW = Math.min(380, Math.max(240, startWidth + (upEvent.clientX - startX)));
               setResizingPane(false);
               try {
                 localStorage.setItem('connectors_chat_pane_width', String(finalW));

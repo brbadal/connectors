@@ -380,69 +380,233 @@ export const LandingPage: React.FC<Props> = ({ onSignIn, onSignUp, onDemo }) => 
         </div>
       </div>
 
-      {/* Features Grid */}
-      <section id="features" style={{ maxWidth: 1200, margin: '0 auto', padding: '68px 24px' }}>
-        <div style={{ textAlign: 'center', maxWidth: 640, margin: '0 auto 44px' }}>
-          <h2 style={{ fontSize: 32, fontWeight: 800, marginBottom: 10 }}>Everything your team needs in one place</h2>
-          <p style={{ fontSize: 15.5, color: 'var(--text-secondary)' }}>
-            Simple like Skype, organized like Teams, and fast like Slack—built for modern collaboration.
+      {/* Trendy SaaS Bento Features Section */}
+      <section id="features" style={{ maxWidth: 1200, margin: '0 auto', padding: '72px 24px' }}>
+        <div style={{ textAlign: 'center', maxWidth: 680, margin: '0 auto 44px' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '5px 12px',
+              borderRadius: 999,
+              background: 'var(--brand-soft)',
+              color: 'var(--brand-primary)',
+              fontSize: 12,
+              fontWeight: 700,
+              letterSpacing: '0.04em',
+              textTransform: 'uppercase',
+              marginBottom: 12,
+            }}
+          >
+            <Sparkles size={13} /> Built for modern teams
+          </div>
+          <h2 style={{ fontSize: 'clamp(28px, 3.6vw, 38px)', fontWeight: 800, marginBottom: 12, letterSpacing: '-0.02em' }}>
+            Everything your team needs in one place
+          </h2>
+          <p style={{ fontSize: 15.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            Simple like Skype, organized like Teams, and fast like Slack — now with built-in AI Meeting Intelligence.
           </p>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 20 }}>
+        {/* Top Featured Bento Row (2 Wide Interactive Preview Cards) */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 20, marginBottom: 20 }}>
+          {/* Bento Card 1: Dark Contrast AI Assistant */}
+          <div
+            className="card landing-hover-card"
+            style={{
+              padding: 26,
+              borderRadius: 20,
+              background: '#0F172A',
+              color: '#FFFFFF',
+              border: '1px solid #1E293B',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 18,
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: 'rgba(43, 108, 176, 0.28)',
+                    color: '#93C5FD',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Sparkles size={22} />
+                </div>
+                <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: 'rgba(147, 197, 253, 0.14)', color: '#93C5FD' }}>
+                  Summary • Actions • Ask AI
+                </span>
+              </div>
+              <h3 style={{ fontSize: 20, fontWeight: 800, marginBottom: 8 }}>AI Meeting Assistant &amp; Q&amp;A</h3>
+              <p style={{ fontSize: 14, lineHeight: 1.55, color: '#94A3B8' }}>
+                Auto-extracts summaries, action items with deadlines, and key decisions — plus Ask AI Q&amp;A with clickable transcript citations.
+              </p>
+            </div>
+
+            {/* Mini UI Preview */}
+            <div style={{ background: '#1E293B', borderRadius: 12, padding: 14, border: '1px solid rgba(255,255,255,0.08)', fontSize: 12.5 }}>
+              <div style={{ color: '#93C5FD', fontWeight: 700, marginBottom: 6 }}>Ask AI: “What decisions were made?”</div>
+              <div style={{ color: '#E2E8F0', lineHeight: 1.45, marginBottom: 8 }}>
+                • Finalize the WordPress homepage redesign by Friday.
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: 'rgba(43, 108, 176, 0.35)', color: '#BFDBFE' }}>
+                  10:32 AM • Alex
+                </span>
+                <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: 'rgba(16, 185, 129, 0.2)', color: '#6EE7B7' }}>
+                  Action Saved
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Bento Card 2: Steel Blue Tinted Live Transcript & Recording */}
+          <div
+            className="card landing-hover-card"
+            style={{
+              padding: 26,
+              borderRadius: 20,
+              background: '#F0F6FC',
+              border: '1px solid #BFDBFE',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 18,
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: '#2B6CB0',
+                    color: '#FFFFFF',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Monitor size={22} />
+                </div>
+                <span style={{ fontSize: 11.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#DCFCE7', color: '#15803D' }}>
+                  ● Live • Multi-Language
+                </span>
+              </div>
+              <h3 style={{ fontSize: 20, fontWeight: 800, color: '#0F172A', marginBottom: 8 }}>Live Transcript &amp; Call Recording</h3>
+              <p style={{ fontSize: 14, lineHeight: 1.55, color: '#475569' }}>
+                Real-time speaker-identified speech-to-text with participant consent, mixed audio/video/screen recording, and instant .txt + .webm downloads.
+              </p>
+            </div>
+
+            {/* Mini UI Preview */}
+            <div style={{ background: '#FFFFFF', borderRadius: 12, padding: 14, border: '1px solid #DBEAFE', fontSize: 12.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ fontWeight: 700, color: '#2B6CB0' }}>10:33 AM – Maya Lin</span>
+                <span style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>English (US)</span>
+              </div>
+              <div style={{ color: '#1E293B', marginBottom: 8 }}>
+                “I’ll complete the responsive layout tomorrow and share the staging link.”
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: '#EFF6FF', color: '#2B6CB0', fontWeight: 600 }}>
+                  ↓ Transcript (.txt)
+                </span>
+                <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 6, background: '#EFF6FF', color: '#2B6CB0', fontWeight: 600 }}>
+                  ↓ Recording (.webm)
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom 4-Card Feature Grid with Tags */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 18 }}>
           {[
-            {
-              icon: Sparkles,
-              title: 'AI Meeting Assistant & Q&A',
-              desc: 'Live summaries, extracted action items, key decisions with timestamps, and Ask AI Q&A grounded in your actual meeting transcript.',
-            },
-            {
-              icon: Monitor,
-              title: 'Live Transcript & Call Recording',
-              desc: 'Real-time speaker-identified speech-to-text with multi-language support, participant consent, and companion audio/video/screen recording downloads.',
-            },
             {
               icon: MessageSquare,
               title: 'Rich Chat & Group Catch-Up',
-              desc: '1:1 E2EE DMs, group chats, @mentions, drag-drop upload progress bars, and Group Catch-Up Summary for docs, links, notes, and DD tickets.',
+              desc: '1:1 E2EE DMs, group chats, @mentions, drag-drop upload progress bars, and Group Catch-Up Summary for docs, links, notes & DD tickets.',
+              tags: ['E2EE DMs', 'Catch-Up Summary', 'Links & Docs'],
             },
             {
               icon: Video,
               title: 'HD WebRTC Calls & Screen Share',
-              desc: '1:1 and group audio/video calls, instant & scheduled meetings, call minimize bar, Rejoin, and live participant invites.',
+              desc: '1:1 and group audio/video calls, instant & scheduled meetings, floating minimize bar, Rejoin, and live participant invites.',
+              tags: ['1:1 & Group', 'Minimize Bar', 'Rejoin'],
             },
             {
               icon: Users,
               title: 'Teams, Channels & Media Gallery',
-              desc: 'Public & private channels, announcements, pinned links, full-screen Teams-style photo gallery with zoom and keyboard navigation.',
+              desc: 'Public & private channels, announcements, pinned links, and a full-screen Teams-style photo gallery with zoom and arrow-key navigation.',
+              tags: ['Channels', 'Media Gallery', 'Pinned Links'],
             },
             {
               icon: ShieldCheck,
               title: 'Encrypted History & Privacy',
-              desc: 'AES-256-GCM encrypted meeting transcripts, searchable AI Meeting History, task tracking, exportable Markdown summaries, and retention controls.',
+              desc: 'AES-256-GCM encrypted meeting transcripts, searchable AI Meeting History, task tracking, Markdown export, and retention controls.',
+              tags: ['AES-256-GCM', 'Meeting History', 'Consent'],
             },
           ].map((f) => (
             <div
               key={f.title}
               className="card landing-hover-card"
-              style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }}
+              style={{
+                padding: 22,
+                borderRadius: 16,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 14,
+                borderTop: '3px solid #2B6CB0',
+              }}
             >
-              <div
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 12,
-                  background: 'var(--brand-soft)',
-                  color: 'var(--brand-primary)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <f.icon size={22} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 11,
+                    background: 'var(--brand-soft)',
+                    color: 'var(--brand-primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <f.icon size={20} />
+                </div>
+                <h3 style={{ fontSize: 16.5, fontWeight: 700 }}>{f.title}</h3>
+                <p style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text-secondary)' }}>{f.desc}</p>
               </div>
-              <h3 style={{ fontSize: 17.5, fontWeight: 700 }}>{f.title}</h3>
-              <p style={{ fontSize: 14, lineHeight: 1.55, color: 'var(--text-secondary)' }}>{f.desc}</p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {f.tags.map((t) => (
+                  <span
+                    key={t}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: '3px 8px',
+                      borderRadius: 6,
+                      background: 'var(--bg-subtle)',
+                      color: 'var(--text-secondary)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    {t}
+                  </span>
+                ))}
+              </div>
             </div>
           ))}
         </div>

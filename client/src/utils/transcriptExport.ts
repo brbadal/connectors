@@ -303,3 +303,198 @@ export function exportTranscriptPdf(meta: ExportTranscriptMeta, segments: Export
 
   triggerBlobDownload(new Blob([pdf], { type: 'application/pdf' }), `${safeFileBase(meta.title)}_transcript.pdf`);
 }
+
+export async function exportInteractiveMeetingPackage(
+  meta: ExportTranscriptMeta & { overview?: string; discussionPoints?: string[]; decisions?: string[]; actionItems?: string[] },
+  recordingStreamUrl: string | null,
+  isAudioOnly: boolean,
+  recordingMime: string,
+  segments: ExportTranscriptSegment[]
+) {
+  let mediaDataUrl = '';
+  if (recordingStreamUrl) {
+    const resp = await fetch(recordingStreamUrl);
+    if (resp.ok) {
+      const blob = await resp.blob();
+      mediaDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to encode recording'));
+        reader.readAsDataURL(blob);
+      });
+    }
+  }
+
+  const startMs = new Date(meta.startedAt).getTime();
+  const payload = JSON.stringify({
+    title: meta.title,
+    dateLabel: formatDateTime12(meta.startedAt),
+    durationSeconds: meta.durationSeconds,
+    participants: meta.participants.map((p) => p.name),
+    isAudioOnly,
+    recordingMime: recordingMime || 'video/webm',
+    mediaDataUrl,
+    overview: meta.overview || '',
+    discussionPoints: meta.discussionPoints || [],
+    decisions: meta.decisions || [],
+    actionItems: meta.actionItems || [],
+    segments: segments.map((s) => ({
+      speakerName: s.speakerName,
+      text: s.text,
+      timeLabel: formatTime12WithSec(s.timestampMs),
+      offsetSec: Math.max(0, (s.timestampMs - startMs) / 1000),
+    })),
+  }).replace(/<\//g, '<\\/');
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>${xmlEscape(meta.title)} — Connectors Recording & Transcript</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #F1F5F9; color: #0F172A; height: 100vh; display: flex; flex-direction: column; }
+  header { background: #fff; border-bottom: 1px solid #E2E8F0; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 16px; font-weight: 800; }
+  .meta { font-size: 12px; color: #64748B; margin-top: 3px; }
+  .split { flex: 1; min-height: 0; display: flex; flex-direction: row; }
+  .left { flex: 0 0 65%; background: #0F172A; color: #F8FAFC; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
+  .stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 12px; }
+  video { width: 100%; height: 100%; object-fit: contain; }
+  .audio-card { text-align: center; color: #CBD5E1; }
+  .audio-icon { width: 68px; height: 68px; border-radius: 50%; background: rgba(43,108,176,0.25); display: inline-flex; align-items: center; justify-content: center; font-size: 28px; margin-bottom: 10px; }
+  .controls { padding: 10px 16px; background: rgba(15,23,42,0.96); border-top: 1px solid rgba(255,255,255,0.1); display: flex; flex-direction: column; gap: 8px; }
+  .controls-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .btn { border: 0; border-radius: 6px; padding: 6px 11px; font-size: 12.5px; font-weight: 600; cursor: pointer; background: #2B6CB0; color: #fff; }
+  .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; }
+  select { background: #1E293B; color: #fff; border: 1px solid rgba(255,255,255,0.2); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+  .right { flex: 1; background: #fff; border-left: 1px solid #E2E8F0; display: flex; flex-direction: column; min-width: 0; }
+  .tabs { padding: 10px 14px; border-bottom: 1px solid #E2E8F0; display: flex; gap: 8px; }
+  .tab { border: 1px solid #CBD5E1; background: #F8FAFC; color: #334155; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .tab.active { background: #2B6CB0; color: #fff; border-color: #2B6CB0; }
+  .search-wrap { padding: 10px 14px; border-bottom: 1px solid #E2E8F0; }
+  .search-wrap input { width: 100%; padding: 7px 10px; border: 1px solid #CBD5E1; border-radius: 6px; font-size: 12.5px; }
+  .list { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .seg { padding: 9px 11px; border-radius: 8px; background: #F8FAFC; border-left: 3px solid #2B6CB0; cursor: pointer; }
+  .seg.active { background: rgba(43,108,176,0.14); }
+  .seg-head { font-size: 11.5px; font-weight: 700; color: #2B6CB0; margin-bottom: 3px; }
+  .seg-head span { color: #64748B; font-weight: 500; margin-left: 6px; }
+  .seg-text { font-size: 13px; line-height: 1.45; }
+  @media (max-width: 860px) { .split { flex-direction: column; overflow-y: auto; } .left { flex: none; min-height: 260px; } .right { flex: none; min-height: 360px; border-left: 0; border-top: 1px solid #E2E8F0; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="m-title"></h1>
+    <div class="meta" id="m-meta"></div>
+  </div>
+</header>
+<div class="split">
+  <div class="left">
+    <div class="stage" id="stage"></div>
+    <div class="controls" id="controls" style="display:none">
+      <input type="range" id="seek" min="0" max="100" step="0.1" value="0" style="width:100%;accent-color:#2B6CB0;cursor:pointer" />
+      <div class="controls-row">
+        <div style="display:flex;align-items:center;gap:10px">
+          <button class="btn" id="play-btn">Play</button>
+          <span id="time-lbl" style="font-size:12px;font-variant-numeric:tabular-nums">00:00 / 00:00</span>
+        </div>
+        <select id="speed">
+          <option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option>
+          <option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option>
+        </select>
+      </div>
+    </div>
+  </div>
+  <div class="right">
+    <div class="tabs">
+      <button class="tab active" id="tab-tr">Transcript</button>
+      <button class="tab" id="tab-sum">AI Summary</button>
+    </div>
+    <div class="search-wrap" id="search-wrap"><input id="search" placeholder="Search transcript..." /></div>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+<script>
+const DATA = ${payload};
+document.getElementById('m-title').textContent = DATA.title;
+document.getElementById('m-meta').textContent = DATA.dateLabel + ' • ' + Math.floor(DATA.durationSeconds/60) + 'm ' + (DATA.durationSeconds%60) + 's • ' + DATA.participants.join(', ');
+const fmt = (s) => { if (!isFinite(s) || s < 0) return '00:00'; const t = Math.floor(s); return String(Math.floor(t/60)).padStart(2,'0') + ':' + String(t%60).padStart(2,'0'); };
+const stage = document.getElementById('stage');
+let media = null;
+if (DATA.mediaDataUrl) {
+  media = document.createElement('video');
+  media.src = DATA.mediaDataUrl;
+  if (DATA.isAudioOnly) {
+    media.style.display = 'none';
+    const card = document.createElement('div');
+    card.className = 'audio-card';
+    card.innerHTML = '<div class="audio-icon">🎙️</div><div style="font-weight:700;font-size:15px">Audio Meeting Recording</div><div style="font-size:12px;color:#94A3B8;margin-top:4px">Click Play or click any transcript sentence to jump</div>';
+    stage.appendChild(card);
+  }
+  stage.appendChild(media);
+  document.getElementById('controls').style.display = 'flex';
+} else {
+  stage.innerHTML = '<div style="color:#94A3B8;font-size:13px">No recording attached.</div>';
+}
+const seek = document.getElementById('seek');
+const playBtn = document.getElementById('play-btn');
+const timeLbl = document.getElementById('time-lbl');
+const speedSel = document.getElementById('speed');
+let totalDur = DATA.durationSeconds || 0;
+let activeIdx = -1;
+const renderTranscript = () => {
+  const q = (document.getElementById('search').value || '').trim().toLowerCase();
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+  DATA.segments.forEach((s, idx) => {
+    if (q && !s.text.toLowerCase().includes(q) && !s.speakerName.toLowerCase().includes(q)) return;
+    const div = document.createElement('div');
+    div.className = 'seg' + (idx === activeIdx ? ' active' : '');
+    div.dataset.idx = idx;
+    div.innerHTML = '<div class="seg-head">' + s.speakerName + '<span>' + s.timeLabel + '</span></div><div class="seg-text"></div>';
+    div.querySelector('.seg-text').textContent = s.text;
+    div.onclick = () => { if (media) { media.currentTime = s.offsetSec; media.play(); } };
+    list.appendChild(div);
+  });
+};
+const renderSummary = () => {
+  const list = document.getElementById('list');
+  list.innerHTML = '<div style="font-size:13px;line-height:1.55"><strong>Overview</strong><p style="color:#475569">' + (DATA.overview || 'None') + '</p></div>';
+};
+document.getElementById('tab-tr').onclick = () => { document.getElementById('tab-tr').classList.add('active'); document.getElementById('tab-sum').classList.remove('active'); document.getElementById('search-wrap').style.display='block'; renderTranscript(); };
+document.getElementById('tab-sum').onclick = () => { document.getElementById('tab-sum').classList.add('active'); document.getElementById('tab-tr').classList.remove('active'); document.getElementById('search-wrap').style.display='none'; renderSummary(); };
+document.getElementById('search').oninput = renderTranscript;
+if (media) {
+  const updateDur = () => { totalDur = isFinite(media.duration) ? media.duration : (DATA.durationSeconds || 0); seek.max = totalDur || 100; timeLbl.textContent = fmt(media.currentTime) + ' / ' + fmt(totalDur); };
+  media.onloadedmetadata = updateDur; media.ondurationchange = updateDur;
+  media.onplay = () => { playBtn.textContent = 'Pause'; };
+  media.onpause = () => { playBtn.textContent = 'Play'; };
+  media.ontimeupdate = () => {
+    const t = media.currentTime; seek.value = t; timeLbl.textContent = fmt(t) + ' / ' + fmt(totalDur);
+    let next = -1;
+    for (let i = 0; i < DATA.segments.length; i++) {
+      const a = DATA.segments[i].offsetSec;
+      const b = i + 1 < DATA.segments.length ? DATA.segments[i+1].offsetSec : Infinity;
+      if (t >= a && t < b) { next = i; break; }
+    }
+    if (next !== -1 && next !== activeIdx) {
+      activeIdx = next;
+      document.querySelectorAll('.seg').forEach((el) => el.classList.toggle('active', Number(el.dataset.idx) === activeIdx));
+      const curEl = document.querySelector('.seg.active');
+      if (curEl) curEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
+  playBtn.onclick = () => { if (media.paused) media.play(); else media.pause(); };
+  seek.oninput = () => { media.currentTime = Number(seek.value); };
+  speedSel.onchange = () => { media.playbackRate = Number(speedSel.value); };
+}
+renderTranscript();
+</script>
+</body>
+</html>`;
+
+  triggerBlobDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeFileBase(meta.title)}_recording_transcript.html`);
+}

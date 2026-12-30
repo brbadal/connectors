@@ -22,6 +22,7 @@ import {
   Loader2,
   FileText,
   Sparkles,
+  Share2,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Avatar } from './Avatar';
@@ -31,6 +32,7 @@ import {
   exportTranscriptPdf,
   exportTranscriptVtt,
   exportTranscriptSrt,
+  exportInteractiveMeetingPackage,
 } from '../utils/transcriptExport';
 
 export interface PostMeetingProcessingState {
@@ -141,6 +143,8 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
   // Download & retry state
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [downloadingRec, setDownloadingRec] = useState(false);
+  const [downloadingPkg, setDownloadingPkg] = useState(false);
+  const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [retryingTranscript, setRetryingTranscript] = useState(false);
   const [retryMsg, setRetryMsg] = useState<string | null>(null);
 
@@ -320,6 +324,41 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
     }
   };
 
+  const handleDownloadPackage = async () => {
+    if (!record) return;
+    setDownloadingPkg(true);
+    setShowDownloadMenu(false);
+    try {
+      await exportInteractiveMeetingPackage(
+        {
+          title: record.title || 'Connectors Meeting',
+          startedAt: record.started_at,
+          durationSeconds: Number(record.duration_seconds || 0),
+          participants: (record.participants || []) as Array<{ name: string }>,
+          overview: record.overview,
+          discussionPoints: record.discussion_points,
+        },
+        hasRecording ? streamUrl : null,
+        isAudioOnly,
+        String(record.recording_mime || 'video/webm'),
+        transcript
+      );
+    } finally {
+      setDownloadingPkg(false);
+    }
+  };
+
+  const handleShareInConnectors = async () => {
+    if (!record?.id) return;
+    try {
+      const res = await api.shareMeetingSummary(record.id);
+      setShareMsg(`Shared with ${res.sharedWith} participant(s) in Connectors`);
+      setTimeout(() => setShareMsg(null), 3500);
+    } catch {
+      setShareMsg('Could not share summary');
+    }
+  };
+
   const handleExportTranscript = (fmt: 'txt' | 'docx' | 'pdf' | 'vtt' | 'srt') => {
     if (!record) return;
     setShowDownloadMenu(false);
@@ -485,69 +524,87 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
             {record && (
-              <div style={{ position: 'relative' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => setShowDownloadMenu((v) => !v)}
-                  disabled={downloadingRec}
-                >
-                  {downloadingRec ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-                  {downloadingRec ? 'Downloading...' : 'Download'}
+              <>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleShareInConnectors} title="Notify meeting participants in Connectors">
+                  <Share2 size={14} /> Share
                 </button>
-                {showDownloadMenu && (
-                  <div
-                    className="card"
-                    style={{
-                      position: 'absolute',
-                      right: 0,
-                      top: 'calc(100% + 6px)',
-                      minWidth: 220,
-                      padding: 6,
-                      zIndex: 80,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 2,
-                      boxShadow: '0 10px 28px rgba(15,23,42,0.18)',
-                    }}
+                <div style={{ position: 'relative' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setShowDownloadMenu((v) => !v)}
+                    disabled={downloadingRec || downloadingPkg}
                   >
-                    {hasRecording && (
-                      <>
+                    {downloadingRec || downloadingPkg ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                    {downloadingPkg ? 'Packaging...' : downloadingRec ? 'Downloading...' : 'Download'}
+                  </button>
+                  {showDownloadMenu && (
+                    <div
+                      className="card"
+                      style={{
+                        position: 'absolute',
+                        right: 0,
+                        top: 'calc(100% + 6px)',
+                        minWidth: 250,
+                        padding: 6,
+                        zIndex: 80,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                        boxShadow: '0 10px 28px rgba(15,23,42,0.18)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ justifyContent: 'flex-start', width: '100%', fontWeight: 700, color: 'var(--brand-primary)' }}
+                        onClick={handleDownloadPackage}
+                      >
+                        <Sparkles size={14} /> Interactive Player (Video + Transcript)
+                      </button>
+                      {hasRecording && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ justifyContent: 'flex-start', width: '100%' }}
+                            onClick={handleDownloadRecording}
+                          >
+                            <Video size={14} /> Recording Only
+                          </button>
+                          <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 0' }} />
+                        </>
+                      )}
+                      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', padding: '4px 8px' }}>
+                        Download Transcript
+                      </div>
+                      {(['txt', 'docx', 'pdf', 'vtt', 'srt'] as const).map((fmt) => (
                         <button
+                          key={fmt}
                           type="button"
                           className="btn btn-ghost btn-sm"
                           style={{ justifyContent: 'flex-start', width: '100%' }}
-                          onClick={handleDownloadRecording}
+                          disabled={transcript.length === 0}
+                          onClick={() => handleExportTranscript(fmt)}
                         >
-                          <Video size={14} /> Download Recording
+                          <FileText size={14} /> {fmt.toUpperCase()} Format
                         </button>
-                        <div style={{ height: 1, background: 'var(--border-subtle)', margin: '4px 0' }} />
-                      </>
-                    )}
-                    <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', padding: '4px 8px' }}>
-                      Download Transcript
+                      ))}
                     </div>
-                    {(['txt', 'docx', 'pdf', 'vtt', 'srt'] as const).map((fmt) => (
-                      <button
-                        key={fmt}
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ justifyContent: 'flex-start', width: '100%' }}
-                        disabled={transcript.length === 0}
-                        onClick={() => handleExportTranscript(fmt)}
-                      >
-                        <FileText size={14} /> {fmt.toUpperCase()} Format
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              </>
             )}
             <button type="button" className="btn-icon" onClick={onClose} title="Close">
               <X size={18} />
             </button>
           </div>
         </div>
+        {shareMsg && (
+          <div style={{ padding: '6px 20px', background: 'var(--brand-soft)', color: 'var(--brand-primary)', fontSize: 12.5, fontWeight: 600 }}>
+            {shareMsg}
+          </div>
+        )}
 
         {/* Body */}
         {isProcessingMode ? (
@@ -628,8 +685,15 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                       onTimeUpdate={handleTimeUpdate}
                       onLoadedMetadata={() => {
                         if (videoRef.current) {
-                          setDuration(videoRef.current.duration || Number(record?.duration_seconds || 0));
+                          const d = videoRef.current.duration;
+                          setDuration(Number.isFinite(d) && d > 0 ? d : Number(record?.duration_seconds || 0));
                           videoRef.current.playbackRate = playbackRate;
+                        }
+                      }}
+                      onDurationChange={() => {
+                        if (videoRef.current) {
+                          const d = videoRef.current.duration;
+                          if (Number.isFinite(d) && d > 0) setDuration(d);
                         }
                       }}
                       onPlay={() => setPlaying(true)}

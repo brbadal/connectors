@@ -498,3 +498,181 @@ renderTranscript();
 
   triggerBlobDownload(new Blob([html], { type: 'text/html;charset=utf-8' }), `${safeFileBase(meta.title)}_recording_transcript.html`);
 }
+
+export async function exportVideoWithTranscriptWebm(
+  meta: ExportTranscriptMeta,
+  recordingStreamUrl: string,
+  segments: ExportTranscriptSegment[],
+  onProgress?: (pct: number) => void
+): Promise<void> {
+  const resp = await fetch(recordingStreamUrl);
+  if (!resp.ok) throw new Error('Failed to fetch recording');
+  const rawBlob = await resp.blob();
+  const objUrl = URL.createObjectURL(rawBlob);
+
+  const video = document.createElement('video');
+  video.src = objUrl;
+  video.playsInline = true;
+  video.crossOrigin = 'anonymous';
+
+  await new Promise<void>((resolve, reject) => {
+    video.onloadedmetadata = () => resolve();
+    video.onerror = () => reject(new Error('Could not load recording video'));
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1280;
+  canvas.height = 720;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D unavailable');
+
+  const startMs = new Date(meta.startedAt).getTime();
+  const segs = segments.map((s) => ({
+    speakerName: s.speakerName,
+    text: s.text,
+    timeLabel: formatTime12WithSec(s.timestampMs),
+    offsetSec: Math.max(0, (s.timestampMs - startMs) / 1000),
+  }));
+
+  const wrapLines = (text: string, maxWidth: number): string[] => {
+    const words = text.split(/\s+/);
+    const lines: string[] = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? `${cur} ${w}` : w;
+      if (ctx.measureText(test).width > maxWidth && cur) {
+        lines.push(cur);
+        cur = w;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [''];
+  };
+
+  const outStream = canvas.captureStream(24);
+  try {
+    const cap = (video as any).captureStream?.() || (video as any).mozCaptureStream?.();
+    if (cap) {
+      cap.getAudioTracks().forEach((t: MediaStreamTrack) => outStream.addTrack(t));
+    }
+  } catch {
+    // ignore if audio capture from element is restricted
+  }
+
+  const chunks: Blob[] = [];
+  const recorder = new MediaRecorder(outStream, { mimeType: 'video/webm' });
+  recorder.ondataavailable = (e) => {
+    if (e.data.size > 0) chunks.push(e.data);
+  };
+
+  const totalDur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Math.max(meta.durationSeconds, 1);
+  let rafId = 0;
+
+  const drawFrame = () => {
+    const t = video.currentTime;
+    if (onProgress) onProgress(Math.min(99, Math.round((t / totalDur) * 100)));
+
+    // Left 65% (832px): Video stage
+    const leftW = 832;
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(0, 0, leftW, canvas.height);
+
+    if (video.videoWidth > 0 && video.videoHeight > 0) {
+      const scale = Math.min(leftW / video.videoWidth, canvas.height / video.videoHeight);
+      const dw = video.videoWidth * scale;
+      const dh = video.videoHeight * scale;
+      ctx.drawImage(video, (leftW - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+    }
+
+    // Bottom title overlay on left
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+    ctx.fillRect(0, canvas.height - 44, leftW, 44);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '600 15px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(meta.title, 18, canvas.height - 22, leftW - 36);
+
+    // Right 35% (448px): Synchronized Transcript panel
+    const rightX = leftW;
+    const rightW = canvas.width - leftW;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(rightX, 0, rightW, canvas.height);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(rightX, 0, 1, canvas.height);
+
+    // Transcript header
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(rightX + 1, 0, rightW - 1, 52);
+    ctx.fillStyle = '#0F172A';
+    ctx.font = '700 16px sans-serif';
+    ctx.fillText(`Transcript (${segs.length})`, rightX + 18, 26);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(rightX + 1, 52, rightW - 1, 1);
+
+    // Find active segment
+    let activeIdx = 0;
+    for (let i = 0; i < segs.length; i++) {
+      const a = segs[i].offsetSec;
+      const b = i + 1 < segs.length ? segs[i + 1].offsetSec : Infinity;
+      if (t >= a && t < b) {
+        activeIdx = i;
+        break;
+      }
+    }
+
+    // Render window of segments starting near activeIdx so active entry stays visible
+    const startIdx = Math.max(0, activeIdx - 2);
+    let curY = 66;
+    for (let i = startIdx; i < segs.length && curY < canvas.height - 20; i++) {
+      const s = segs[i];
+      const isAct = i === activeIdx;
+      ctx.font = '400 14px sans-serif';
+      const lines = wrapLines(s.text, rightW - 56);
+      const cardH = 34 + lines.length * 19 + 10;
+
+      ctx.save();
+      ctx.fillStyle = isAct ? '#EFF6FF' : '#F8FAFC';
+      ctx.beginPath();
+      ctx.roundRect(rightX + 14, curY, rightW - 28, cardH, 8);
+      ctx.fill();
+      ctx.fillStyle = isAct ? '#2B6CB0' : '#CBD5E1';
+      ctx.fillRect(rightX + 14, curY + 4, 3, cardH - 8);
+      ctx.restore();
+
+      ctx.fillStyle = '#2B6CB0';
+      ctx.font = '700 12.5px sans-serif';
+      ctx.fillText(`${s.speakerName}  •  ${s.timeLabel}`, rightX + 26, curY + 18, rightW - 52);
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '400 14px sans-serif';
+      lines.forEach((ln, li) => {
+        ctx.fillText(ln, rightX + 26, curY + 38 + li * 19);
+      });
+
+      curY += cardH + 10;
+    }
+
+    if (!video.paused && !video.ended) {
+      rafId = requestAnimationFrame(drawFrame);
+    }
+  };
+
+  await new Promise<void>((resolve) => {
+    recorder.onstop = () => resolve();
+    video.onended = () => {
+      cancelAnimationFrame(rafId);
+      if (recorder.state === 'recording') recorder.stop();
+    };
+    recorder.start(500);
+    void video.play().then(() => {
+      rafId = requestAnimationFrame(drawFrame);
+    });
+  });
+
+  URL.revokeObjectURL(objUrl);
+  if (onProgress) onProgress(100);
+  triggerBlobDownload(new Blob(chunks, { type: 'video/webm' }), `${safeFileBase(meta.title)}_with_transcript.webm`);
+}

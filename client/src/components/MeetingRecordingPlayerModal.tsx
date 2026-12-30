@@ -33,6 +33,7 @@ import {
   exportTranscriptVtt,
   exportTranscriptSrt,
   exportInteractiveMeetingPackage,
+  exportVideoWithTranscriptWebm,
 } from '../utils/transcriptExport';
 
 export interface PostMeetingProcessingState {
@@ -144,6 +145,7 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [downloadingRec, setDownloadingRec] = useState(false);
   const [downloadingPkg, setDownloadingPkg] = useState(false);
+  const [renderingWebmPct, setRenderingWebmPct] = useState<number | null>(null);
   const [shareMsg, setShareMsg] = useState<string | null>(null);
   const [retryingTranscript, setRetryingTranscript] = useState(false);
   const [retryMsg, setRetryMsg] = useState<string | null>(null);
@@ -359,6 +361,27 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
     }
   };
 
+  const handleDownloadVideoWithTranscript = async () => {
+    if (!record || !hasRecording) return;
+    setRenderingWebmPct(0);
+    setShowDownloadMenu(false);
+    try {
+      await exportVideoWithTranscriptWebm(
+        {
+          title: record.title || 'Connectors Meeting',
+          startedAt: record.started_at,
+          durationSeconds: Number(record.duration_seconds || 0),
+          participants: (record.participants || []) as Array<{ name: string }>,
+        },
+        streamUrl,
+        transcript,
+        (pct) => setRenderingWebmPct(pct)
+      );
+    } finally {
+      setRenderingWebmPct(null);
+    }
+  };
+
   const handleExportTranscript = (fmt: 'txt' | 'docx' | 'pdf' | 'vtt' | 'srt') => {
     if (!record) return;
     setShowDownloadMenu(false);
@@ -533,10 +556,16 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => setShowDownloadMenu((v) => !v)}
-                    disabled={downloadingRec || downloadingPkg}
+                    disabled={downloadingRec || downloadingPkg || renderingWebmPct !== null}
                   >
-                    {downloadingRec || downloadingPkg ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
-                    {downloadingPkg ? 'Packaging...' : downloadingRec ? 'Downloading...' : 'Download'}
+                    {downloadingRec || downloadingPkg || renderingWebmPct !== null ? <Loader2 size={14} className="spin" /> : <Download size={14} />}
+                    {renderingWebmPct !== null
+                      ? `Rendering ${renderingWebmPct}%`
+                      : downloadingPkg
+                        ? 'Packaging...'
+                        : downloadingRec
+                          ? 'Downloading...'
+                          : 'Download'}
                   </button>
                   {showDownloadMenu && (
                     <div
@@ -545,7 +574,7 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                         position: 'absolute',
                         right: 0,
                         top: 'calc(100% + 6px)',
-                        minWidth: 250,
+                        minWidth: 270,
                         padding: 6,
                         zIndex: 80,
                         display: 'flex',
@@ -560,10 +589,18 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                         style={{ justifyContent: 'flex-start', width: '100%', fontWeight: 700, color: 'var(--brand-primary)' }}
                         onClick={handleDownloadPackage}
                       >
-                        <Sparkles size={14} /> Interactive Player (Video + Transcript)
+                        <Sparkles size={14} /> Interactive Player (Video + Transcript .html)
                       </button>
                       {hasRecording && (
                         <>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ justifyContent: 'flex-start', width: '100%', fontWeight: 600 }}
+                            onClick={handleDownloadVideoWithTranscript}
+                          >
+                            <Video size={14} /> Video + Side-by-Side Transcript (.webm)
+                          </button>
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
@@ -818,7 +855,7 @@ export const MeetingRecordingPlayerModal: React.FC<Props> = ({
                           </option>
                         ))}
                       </select>
-                      <button type="button" className="btn-icon" style={{ color: '#E2E8F0' }} onClick={handleDownloadRecording} title="Download recording">
+                      <button type="button" className="btn-icon" style={{ color: '#E2E8F0' }} onClick={() => setShowDownloadMenu((v) => !v)} title="Download video with transcript">
                         <Download size={16} />
                       </button>
                       <button type="button" className="btn-icon" style={{ color: '#E2E8F0' }} onClick={toggleFullscreen} title="Full screen">

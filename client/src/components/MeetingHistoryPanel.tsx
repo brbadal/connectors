@@ -59,6 +59,12 @@ export const MeetingHistoryPanel: React.FC = () => {
     loadHistory();
   }, [search, filterType]);
 
+  useEffect(() => {
+    const onFinalized = () => loadHistory();
+    window.addEventListener('connectors:meeting-finalized', onFinalized);
+    return () => window.removeEventListener('connectors:meeting-finalized', onFinalized);
+  }, []);
+
   const openDetail = async (id: string) => {
     setSelectedId(id);
     setDetail(null);

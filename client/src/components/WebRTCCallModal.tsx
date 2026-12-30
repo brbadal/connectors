@@ -704,6 +704,9 @@ export const WebRTCCallModal: React.FC<Props> = ({
         segments: segmentsRef.current,
         consentList: consentListRef.current,
       })
+      .then(() => {
+        window.dispatchEvent(new CustomEvent('connectors:meeting-finalized'));
+      })
       .catch(() => {});
   };
 

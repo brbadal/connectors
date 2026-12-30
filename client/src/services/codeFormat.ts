@@ -44,10 +44,10 @@ export function detectCodeLanguage(raw: string): string | null {
     return 'python';
   }
 
-  // TypeScript / JavaScript (require word boundary + real JS/TS syntax so English words like "Bullet Proofing" never match)
+  // TypeScript / JavaScript (require declaration at start of line + real JS/TS syntax)
   if (
-    /\b(const|let|var|function|import|export|interface|type)\s+[a-zA-Z_$][\w$]*/.test(text) &&
-    (/[;{}()=>]/.test(text) || /^\s*(import|export|const|let|var|function|interface|type)\s+/m.test(text))
+    /^\s*(const|let|var|function|import|export|interface|type)\s+[a-zA-Z_$][\w$]*/m.test(text) &&
+    (/[;{}]|=>/.test(text) || /^\s*(import\s+.*from\s+['"]|export\s+(default|const|function|class|interface|type))/m.test(text))
   ) {
     return /:\s*(string|number|boolean|Record<|React\.FC)|interface\s+\w+/.test(text) ? 'typescript' : 'javascript';
   }

@@ -1184,7 +1184,9 @@ export const ChatView: React.FC<Props> = ({
               background: 'var(--bg-surface)',
               color: 'var(--text-primary)',
               textAlign: 'left',
-              minWidth: 'min(420px, 60vw)',
+              width: '100%',
+              maxWidth: '100%',
+              boxSizing: 'border-box',
             }}
           >
             <div

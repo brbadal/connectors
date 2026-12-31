@@ -56,6 +56,7 @@ export const MeetingHistoryPanel: React.FC = () => {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deletingBulk, setDeletingBulk] = useState(false);
+  const [downloadedTranscriptId, setDownloadedTranscriptId] = useState<string | null>(null);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -342,9 +343,11 @@ export const MeetingHistoryPanel: React.FC = () => {
                       },
                       d.transcript || []
                     );
+                    setDownloadedTranscriptId(r.id);
+                    setTimeout(() => setDownloadedTranscriptId((cur) => (cur === r.id ? null : cur)), 2000);
                   }}
                 >
-                  <Download size={12} /> Transcript
+                  <Download size={12} /> {downloadedTranscriptId === r.id ? 'Downloaded' : 'Transcript'}
                 </button>
               </div>
             </button>

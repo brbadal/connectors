@@ -26,7 +26,9 @@ router.use(requireAuth);
 router.get('/', async (req: AuthenticatedRequest, res) => {
   const q = String(req.query.q || '').trim().toLowerCase();
   const rows = await db.all<Record<string, unknown>>(
-    `SELECT f.*, u.name as uploader_name, u.avatar_color as uploader_color
+    `SELECT f.id, f.name, f.original_name, f.mime_type, f.size, f.path, f.uploaded_by,
+            f.conversation_id, f.channel_id, f.permissions, f.shared_with, f.created_at,
+            u.name as uploader_name, u.avatar_color as uploader_color
      FROM files f
      JOIN users u ON u.id = f.uploaded_by
      WHERE LOWER(f.original_name) LIKE ?
@@ -78,10 +80,18 @@ router.post(
 
   const id = `f-${uuid().slice(0, 8)}`;
   const now = new Date().toISOString();
+  let dataBase64 = '';
+  try {
+    if (req.file.size <= 25 * 1024 * 1024) {
+      dataBase64 = fs.readFileSync(req.file.path).toString('base64');
+    }
+  } catch {
+    // keep disk-only fallback if read fails
+  }
 
   await db.run(
-    `INSERT INTO files (id, name, original_name, mime_type, size, path, uploaded_by, conversation_id, channel_id, permissions, shared_with, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?)`,
+    `INSERT INTO files (id, name, original_name, mime_type, size, path, uploaded_by, conversation_id, channel_id, permissions, shared_with, data_base64, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
     id,
     req.file.filename,
     req.file.originalname,
@@ -92,11 +102,14 @@ router.post(
     conversationId || null,
     channelId || null,
     permissions || 'team',
+    dataBase64,
     now
   );
 
   const fileRecord = await db.get<Record<string, unknown>>(
-    `SELECT f.*, u.name as uploader_name, u.avatar_color as uploader_color
+    `SELECT f.id, f.name, f.original_name, f.mime_type, f.size, f.path, f.uploaded_by,
+            f.conversation_id, f.channel_id, f.permissions, f.shared_with, f.created_at,
+            u.name as uploader_name, u.avatar_color as uploader_color
      FROM files f JOIN users u ON u.id = f.uploaded_by WHERE f.id = ?`,
     id
   );
@@ -113,21 +126,39 @@ router.post(
 
 router.get('/:id/preview', async (req: AuthenticatedRequest, res) => {
   const file = await db.get<Record<string, unknown>>('SELECT * FROM files WHERE id = ?', String(req.params.id));
-  if (!file || !fs.existsSync(String(file.path))) {
+  if (!file) {
     res.status(404).json({ error: 'File not found' });
     return;
   }
   res.setHeader('Content-Type', String(file.mime_type));
-  res.sendFile(path.resolve(String(file.path)));
+  if (fs.existsSync(String(file.path))) {
+    res.sendFile(path.resolve(String(file.path)));
+    return;
+  }
+  if (file.data_base64) {
+    res.send(Buffer.from(String(file.data_base64), 'base64'));
+    return;
+  }
+  res.status(404).json({ error: 'File not found' });
 });
 
 router.get('/:id/download', async (req: AuthenticatedRequest, res) => {
   const file = await db.get<Record<string, unknown>>('SELECT * FROM files WHERE id = ?', String(req.params.id));
-  if (!file || !fs.existsSync(String(file.path))) {
+  if (!file) {
     res.status(404).json({ error: 'File not found' });
     return;
   }
-  res.download(path.resolve(String(file.path)), String(file.original_name));
+  if (fs.existsSync(String(file.path))) {
+    res.download(path.resolve(String(file.path)), String(file.original_name));
+    return;
+  }
+  if (file.data_base64) {
+    res.setHeader('Content-Type', String(file.mime_type));
+    res.setHeader('Content-Disposition', `attachment; filename="${String(file.original_name).replace(/"/g, '_')}"`);
+    res.send(Buffer.from(String(file.data_base64), 'base64'));
+    return;
+  }
+  res.status(404).json({ error: 'File not found' });
 });
 
 router.patch('/:id/permissions', async (req: AuthenticatedRequest, res) => {

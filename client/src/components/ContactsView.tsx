@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { UserPlus, Phone, Video, MessageSquare, Check, X, ShieldBan, Search } from 'lucide-react';
+import { UserPlus, Phone, Video, MessageSquare, Check, X, ShieldBan, Search, ArrowLeft } from 'lucide-react';
 import { Avatar } from './Avatar';
 import { api } from '../services/api';
 import type { User } from '../types';
@@ -41,7 +41,7 @@ export const ContactsView: React.FC<Props> = ({ currentUser, onStartChat, onStar
   const nonContacts = directory.filter((u) => !contacts.some((c) => c.id === u.id));
 
   return (
-    <div className="workspace-body">
+    <div className={`workspace-body ${selectedContact ? 'has-selection' : 'no-selection'}`}>
       <div className="middle-pane">
         <div className="pane-header">
           <h2>Contacts</h2>
@@ -131,7 +131,15 @@ export const ContactsView: React.FC<Props> = ({ currentUser, onStartChat, onStar
 
         {selectedContact ? (
           <div className="card" style={{ padding: 24, maxWidth: 640 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-icon mobile-back-btn"
+                onClick={() => setSelectedContact(null)}
+                title="Back to contacts"
+              >
+                <ArrowLeft size={18} />
+              </button>
               <Avatar name={selectedContact.name} color={selectedContact.avatar_color} size={64} status={selectedContact.status} showPresence />
               <div>
                 <h2 style={{ fontSize: 22 }}>{selectedContact.name}</h2>
@@ -195,7 +203,9 @@ export const ContactsView: React.FC<Props> = ({ currentUser, onStartChat, onStar
             <h3 style={{ fontSize: 15, marginBottom: 12 }}>People Directory — Add Contacts</h3>
             {nonContacts.length === 0 ? (
               <div style={{ fontSize: 13.5, color: 'var(--text-muted)' }}>
-                All workspace members are already in your contacts! Select anyone on the left to view their profile.
+                {contacts.length === 0
+                  ? 'No other workspace members found yet.'
+                  : 'All workspace members are already in your contacts! Select anyone on the left to view their profile.'}
               </div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>

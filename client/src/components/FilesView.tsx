@@ -11,7 +11,59 @@ export const FilesView: React.FC<Props> = ({ currentUser }) => {
   const [files, setFiles] = useState<SharedFile[]>([]);
   const [search, setSearch] = useState('');
   const [previewFile, setPreviewFile] = useState<SharedFile | null>(null);
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const closePreview = () => {
+    setPreviewFile(null);
+    setPreviewError(null);
+    if (previewBlobUrl) {
+      URL.revokeObjectURL(previewBlobUrl);
+      setPreviewBlobUrl(null);
+    }
+  };
+
+  const openPreview = async (f: SharedFile) => {
+    closePreview();
+    setPreviewFile(f);
+    try {
+      const resp = await fetch(resolveApiUrl(`/api/files/${f.id}/preview`), {
+        headers: { Authorization: `Bearer ${getToken() || ''}` },
+      });
+      if (!resp.ok) {
+        setPreviewError('File preview is unavailable (file not found on server).');
+        return;
+      }
+      const blob = await resp.blob();
+      setPreviewBlobUrl(URL.createObjectURL(blob));
+    } catch {
+      setPreviewError('Failed to load file preview.');
+    }
+  };
+
+  const handleDownload = async (f: SharedFile) => {
+    try {
+      const resp = await fetch(resolveApiUrl(`/api/files/${f.id}/download`), {
+        headers: { Authorization: `Bearer ${getToken() || ''}` },
+      });
+      if (!resp.ok) {
+        alert('File is unavailable on the server.');
+        return;
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = f.original_name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch {
+      alert('Failed to download file.');
+    }
+  };
 
   const load = async (q = search) => {
     const res = await api.getFiles(q);
@@ -113,17 +165,18 @@ export const FilesView: React.FC<Props> = ({ currentUser }) => {
                 </select>
 
                 <div style={{ display: 'flex', gap: 4 }}>
-                  <button className="btn-icon" onClick={() => setPreviewFile(f)} title="Preview">
+                  <button className="btn-icon" onClick={() => void openPreview(f)} title="Preview">
                     <Eye size={16} />
                   </button>
-                  <a
+                  <button
+                    type="button"
                     className="btn-icon"
                     style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                    href={resolveApiUrl(`/api/files/${f.id}/download?token=${getToken()}`)}
+                    onClick={() => void handleDownload(f)}
                     title="Download"
                   >
                     <Download size={16} />
-                  </a>
+                  </button>
                   {f.uploaded_by === currentUser.id && (
                     <button
                       className="btn-icon"
@@ -144,30 +197,34 @@ export const FilesView: React.FC<Props> = ({ currentUser }) => {
       </div>
 
       {previewFile && (
-        <div className="modal-backdrop" onClick={() => setPreviewFile(null)}>
+        <div className="modal-backdrop" onClick={closePreview}>
           <div className="modal-card" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3>{previewFile.original_name}</h3>
-              <button className="btn-icon" onClick={() => setPreviewFile(null)}>
+              <button className="btn-icon" onClick={closePreview}>
                 <X size={18} />
               </button>
             </div>
             <div className="modal-body" style={{ alignItems: 'center' }}>
-              {previewFile.mime_type.startsWith('image/') ? (
+              {previewError ? (
+                <div style={{ padding: 24, color: 'var(--text-secondary)', fontSize: 13.5 }}>{previewError}</div>
+              ) : !previewBlobUrl ? (
+                <div style={{ padding: 24, color: 'var(--text-muted)', fontSize: 13.5 }}>Loading preview...</div>
+              ) : previewFile.mime_type.startsWith('image/') ? (
                 <img
-                  src={resolveApiUrl(`/api/files/${previewFile.id}/preview?token=${getToken()}`)}
+                  src={previewBlobUrl}
                   alt={previewFile.original_name}
                   style={{ maxWidth: '100%', maxHeight: 420, borderRadius: 10 }}
                 />
               ) : previewFile.mime_type.startsWith('video/') ? (
                 <video
                   controls
-                  src={resolveApiUrl(`/api/files/${previewFile.id}/preview?token=${getToken()}`)}
+                  src={previewBlobUrl}
                   style={{ maxWidth: '100%', maxHeight: 420, borderRadius: 10 }}
                 />
               ) : (
                 <iframe
-                  src={resolveApiUrl(`/api/files/${previewFile.id}/preview?token=${getToken()}`)}
+                  src={previewBlobUrl}
                   title={previewFile.original_name}
                   style={{ width: '100%', height: 380, border: '1px solid var(--border-subtle)', borderRadius: 8, background: '#fff' }}
                 />

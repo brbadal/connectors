@@ -22,11 +22,16 @@ import { WebRTCCallModal, type ActiveCallSession } from './components/WebRTCCall
 import { MeetingRecordingPlayerModal, type PostMeetingProcessingState } from './components/MeetingRecordingPlayerModal';
 import type { AppNotification, Conversation, NavSection, PresenceStatus, User } from './types';
 
+const VALID_SECTIONS: NavSection[] = ['activity', 'chat', 'teams', 'meetings', 'calls', 'contacts', 'calendar', 'files', 'settings'];
+
 export const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [booting, setBooting] = useState(true);
   const [authView, setAuthView] = useState<'landing' | 'login' | 'register'>('landing');
-  const [section, setSection] = useState<NavSection>('chat');
+  const [section, setSection] = useState<NavSection>(() => {
+    const h = window.location.hash.replace(/^#/, '') as NavSection;
+    return VALID_SECTIONS.includes(h) ? h : 'chat';
+  });
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
@@ -56,6 +61,21 @@ export const App: React.FC = () => {
   const e2eeKeyRef = useRef<CryptoKey | null>(null);
   const usersRef = useRef<User[]>([]);
   const convsRef = useRef<Conversation[]>([]);
+
+  useEffect(() => {
+    if (window.location.hash.replace(/^#/, '') !== section) {
+      window.location.hash = section;
+    }
+  }, [section]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const h = window.location.hash.replace(/^#/, '') as NavSection;
+      if (VALID_SECTIONS.includes(h)) setSection(h);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => {
     const onProcessing = (e: Event) => {

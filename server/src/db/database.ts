@@ -375,6 +375,7 @@ export async function initSchema(): Promise<void> {
     "ALTER TABLE meeting_transcripts ADD COLUMN is_edited INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE meeting_transcripts ADD COLUMN original_text_encrypted TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE meeting_transcripts ALTER COLUMN timestamp_ms TYPE BIGINT",
+    "ALTER TABLE files ADD COLUMN data_base64 TEXT NOT NULL DEFAULT ''",
   ];
   for (const stmt of alterCols) {
     try {

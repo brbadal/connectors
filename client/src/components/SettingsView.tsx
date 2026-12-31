@@ -77,7 +77,7 @@ export const SettingsView: React.FC<Props> = ({ user, onUserUpdated, onAccountDe
     setTitle(user.title);
     setDepartment(user.department);
     setAvatarUrl(user.avatar_url || '');
-  }, [user]);
+  }, [user.id]);
 
   useEffect(() => {
     api.getSessions().then((r) => setSessions(r.sessions));
@@ -127,6 +127,7 @@ export const SettingsView: React.FC<Props> = ({ user, onUserUpdated, onAccountDe
       privacy_prefs: nextPriv,
       theme: nextTheme,
     });
+    document.documentElement.setAttribute('data-theme', nextTheme);
     onUserUpdated(res.user);
     flash('Preferences updated');
   };

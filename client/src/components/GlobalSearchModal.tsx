@@ -222,7 +222,7 @@ export const GlobalSearchModal: React.FC<Props> = ({
               </button>
             ))}
           </div>
-          <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+          <span className="hide-on-mobile" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
             {loading ? 'Searching...' : 'Press ESC to close'}
           </span>
         </div>
@@ -234,7 +234,7 @@ export const GlobalSearchModal: React.FC<Props> = ({
               <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 14 }}>
                 Search across everything in your <strong>Connectors</strong> workspace.
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+              <div className="global-search-quick-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                 <button
                   className="card"
                   onClick={() => setQuery('meeting')}

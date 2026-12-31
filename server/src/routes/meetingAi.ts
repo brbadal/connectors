@@ -227,22 +227,25 @@ function analyzeTranscriptDeterministic(
     }
   }
 
-  const actionRegex = /\b(i will|i'll|we need to|need to|please|let's|let us|will complete|will share|will fix|will review|will send|todo|task|assign|responsible for)\b/i;
+  const actionRegex = /\b(i will|i'll|we need to|need to|needs to|please|let's|let us|will complete|will share|will fix|will review|will send|will finalize|will deploy|todo|task|assign|responsible for)\b/i;
   const actionItems: AnalyzedMeeting['actionItems'] = [];
   for (const s of clean) {
-    if (actionRegex.test(s.text)) {
-      const mentioned = speakers.find(
-        (name) => name !== s.speakerName && s.text.toLowerCase().includes(name.split(' ')[0].toLowerCase())
-      );
-      actionItems.push({
-        id: `act-${uuid().slice(0, 6)}`,
-        text: s.text.trim(),
-        assigneeName: mentioned || s.speakerName,
-        deadline: extractDeadline(s.text),
-        status: 'open',
-        timestampMs: s.timestampMs,
-        segmentId: s.id,
-      });
+    const clauses = s.text.split(/(?<=[.!?])\s+/).filter((c) => c.trim().length > 0);
+    for (const clause of clauses) {
+      if (actionRegex.test(clause)) {
+        const mentioned = speakers.find(
+          (name) => name !== s.speakerName && clause.toLowerCase().includes(name.split(' ')[0].toLowerCase())
+        );
+        actionItems.push({
+          id: `act-${uuid().slice(0, 6)}`,
+          text: clause.trim(),
+          assigneeName: mentioned || s.speakerName,
+          deadline: extractDeadline(clause),
+          status: 'open',
+          timestampMs: s.timestampMs,
+          segmentId: s.id,
+        });
+      }
     }
   }
 

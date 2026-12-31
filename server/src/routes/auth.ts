@@ -321,7 +321,11 @@ router.post('/forgot-password', async (req, res) => {
   }
   const user = await db.get('SELECT id FROM users WHERE email = ?', normalizedEmail);
   if (!user) {
-    res.status(404).json({ error: 'No account found with this email' });
+    // Return generic success to prevent user/account enumeration
+    res.json({
+      ok: true,
+      message: `If an account exists for ${normalizedEmail}, a 6-digit verification code has been sent.`,
+    });
     return;
   }
   const code = String(Math.floor(100000 + Math.random() * 900000));

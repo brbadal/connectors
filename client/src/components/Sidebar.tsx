@@ -234,13 +234,6 @@ export const Sidebar: React.FC<Props> = ({
             <input ref={avatarInputRef} type="file" accept="image/*" hidden onChange={handleAvatarFile} />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>Personal</span>
-              <button
-                type="button"
-                onClick={onLogout}
-                style={{ fontSize: 12, color: 'var(--danger)', fontWeight: 600 }}
-              >
-                Sign out
-              </button>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, paddingBottom: 10, borderBottom: '1px solid var(--border-subtle)' }}>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Sparkles, ShieldCheck, Video, MessageSquare, X } from 'lucide-react';
+import { ArrowRight, Sparkles, ShieldCheck, Video, MessageSquare, X, Eye, EyeOff } from 'lucide-react';
 import { ConnectorsLogo } from './ConnectorsLogo';
 import { api, setToken } from '../services/api';
 import type { User } from '../types';
@@ -19,6 +19,8 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
   const [department, setDepartment] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [forgotLoading, setForgotLoading] = useState(false);
   const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [googleName, setGoogleName] = useState('');
   const [googleEmail, setGoogleEmail] = useState('');
@@ -325,15 +327,34 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                   </button>
                 )}
               </div>
-              <input
-                className="input"
-                type="password"
-                required
-                minLength={6}
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <div style={{ position: 'relative' }}>
+                <input
+                  className="input"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={{ paddingRight: 38 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  style={{
+                    position: 'absolute',
+                    right: 10,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--text-muted)',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </div>
 
             <button className="btn btn-primary" type="submit" disabled={loading} style={{ marginTop: 4, height: 42 }}>
@@ -467,7 +488,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                   e.preventDefault();
                   setForgotError('');
                   setForgotNotice('');
-                  setLoading(true);
+                  setForgotLoading(true);
                   try {
                     const res = await api.forgotPassword(forgotEmail);
                     setForgotNotice(res.message);
@@ -475,7 +496,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                   } catch (err) {
                     setForgotError(err instanceof Error ? err.message : 'Failed to send reset code');
                   } finally {
-                    setLoading(false);
+                    setForgotLoading(false);
                   }
                 }}
               >
@@ -498,8 +519,8 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                     onChange={(e) => setForgotEmail(e.target.value)}
                   />
                 </div>
-                <button className="btn btn-primary" type="submit" disabled={loading}>
-                  {loading ? 'Sending...' : 'Send Reset Code'}
+                <button className="btn btn-primary" type="submit" disabled={forgotLoading}>
+                  {forgotLoading ? 'Sending...' : 'Send Reset Code'}
                 </button>
               </form>
             ) : (
@@ -508,7 +529,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setForgotError('');
-                  setLoading(true);
+                  setForgotLoading(true);
                   try {
                     await api.resetPassword(forgotEmail, resetCode, resetNewPass);
                     setEmail(forgotEmail);
@@ -518,7 +539,7 @@ export const AuthScreen: React.FC<Props> = ({ initialMode = 'login', onBack, onA
                   } catch (err) {
                     setForgotError(err instanceof Error ? err.message : 'Failed to reset password');
                   } finally {
-                    setLoading(false);
+                    setForgotLoading(false);
                   }
                 }}
               >

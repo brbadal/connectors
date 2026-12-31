@@ -359,6 +359,7 @@ export const ChatView: React.FC<Props> = ({
     setShowAiMenu(false);
     setShowEmojis(false);
     setShowGifs(false);
+    setHeaderTab('chat');
     const currentConv = conversations.find((c) => c.id === activeConvId);
     setLastReadCutoff(currentConv && currentConv.unread_count > 0 ? ((currentConv as any).last_read_at || null) : null);
     requestAnimationFrame(() => composerRef.current?.focus());
@@ -1446,7 +1447,7 @@ export const ChatView: React.FC<Props> = ({
   const pinnedMessages = messages.filter((m) => m.is_pinned);
 
   return (
-    <div className="workspace-body">
+    <div className={`workspace-body ${activeConvId ? 'has-selection' : 'no-selection'}`}>
       {/* Middle Pane: Conversations (Draggable Width) */}
       <div
         className="middle-pane"
@@ -1840,7 +1841,15 @@ export const ChatView: React.FC<Props> = ({
           <>
             {/* Chat Header */}
             <div className="main-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, height: '100%' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn-icon mobile-back-btn"
+                  onClick={() => onSelectConv('')}
+                  title="Back to chats"
+                >
+                  <ArrowLeft size={18} />
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2756,7 +2765,7 @@ export const ChatView: React.FC<Props> = ({
                                 📌 Pinned
                               </span>
                             )}
-                            {msg.forwarded_from && <span>• Forwarded from {msg.forwarded_from}</span>}
+                            {!msg.is_deleted && msg.forwarded_from && <span>• Forwarded from {msg.forwarded_from}</span>}
                           </div>
 
                           <div
@@ -4039,7 +4048,7 @@ export const ChatView: React.FC<Props> = ({
                     </div>
                   )}
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="chat-composer-row">
                     <input type="file" multiple ref={fileInputRef} hidden onChange={handleFileUpload} />
                     <button
                       type="button"

@@ -1985,7 +1985,7 @@ export const ChatView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, position: 'relative', flexWrap: 'wrap' }}>
                 {(() => {
                   const matchingCall = activeJoinableCalls.find(
                     (ac) => ac.groupConvId && ac.groupConvId === activeConv.id

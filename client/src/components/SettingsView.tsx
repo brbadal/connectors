@@ -122,12 +122,13 @@ export const SettingsView: React.FC<Props> = ({ user, onUserUpdated, onAccountDe
   };
 
   const savePrefs = async (nextNotif = notifPrefs, nextPriv = privacyPrefs, nextTheme = user.theme) => {
+    document.documentElement.setAttribute('data-theme', nextTheme);
+    onUserUpdated({ ...user, theme: nextTheme, notification_prefs: nextNotif, privacy_prefs: nextPriv });
     const res = await api.updatePreferences({
       notification_prefs: nextNotif,
       privacy_prefs: nextPriv,
       theme: nextTheme,
     });
-    document.documentElement.setAttribute('data-theme', nextTheme);
     onUserUpdated(res.user);
     flash('Preferences updated');
   };
